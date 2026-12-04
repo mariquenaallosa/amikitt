@@ -1,7 +1,8 @@
 # AmiKit Cloudflare Production Design
 
-**Status:** Pending written-spec review  
-**Date:** 2026-12-03  
+**Status:** Approved written specification
+**Date:** 2026-12-03
+**Approved:** 2026-12-04
 **Audience:** Product owners and implementation reviewers
 
 AmiKit will move from browser-local demo data to a production system hosted entirely on Cloudflare. The design preserves the current AmiKit UI and domain behavior while adding shared data, real administration, atomic inventory, image storage, and operational safeguards. The target is US$0 fixed cost at the current low sales volume, without presenting free-tier usage as unlimited or guaranteed.
