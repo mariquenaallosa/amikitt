@@ -1,0 +1,135 @@
+# cloudflare-production
+
+## Objective
+
+Move AmiKit from browser-local demo persistence to a production Cloudflare system while preserving the existing Astro/React UI, domain behavior, and responsive administration experience.
+
+## Problem and rationale
+
+Shared inventory, private administration, atomic reservations, and operational recovery cannot be provided by `LocalStorageRepository`, static seed rendering, or a client-visible demo PIN. The approved design uses Cloudflare Pages Functions for server authority, D1 for shared transactional state, R2 for validated image objects, username sessions for four individual accounts, and cron expiration for abandoned reservations.
+
+**Specification:** `docs/superpowers/specs/2026-12-03-cloudflare-production-design.md`  
+**Implementation plan:** `docs/superpowers/plans/2026-12-04-cloudflare-production.md`  
+**Branch:** `feat/cloudflare-production`  
+**Feature identity:** `cloudflare-production`
+
+## Authorized scope
+
+- Local implementation across `src/`, `functions/`, `workers/`, `migrations/`, `tests/`, `e2e/`, `scripts/`, configuration, and operational documentation.
+- Dynamic public catalog, R2 uploads, one superadmin plus three admin accounts, product/kit lifecycle, selected and optional variant allocation, atomic order snapshots/reservations/idempotency, admin transitions/reassignment, 24-hour expiration, maintenance mode, and superadmin-only reset.
+- Removal of demo fallbacks and client secrets, verification, backup/restore guidance, deployment guidance, and a clean production catalog.
+- No localStorage demo catalog/order migration and no public order tracking.
+- No production deployment or remote Cloudflare mutation without a separate explicit authorization.
+
+## Constraints and decisions
+
+- Cloudflare Pages + Pages Functions + D1 + R2; fixed target of US$0/month at expected low volume.
+- Server decides prices, permissions, availability, stock, and order state. The browser is never authoritative.
+- Stock and order writes use D1 `batch()` and SQLite triggers; no JavaScript read-modify-write for stock.
+- Passwords use HMAC-SHA256 with a per-user random salt and a Worker secret pepper. `password_scheme` is versioned for a future Argon2id/PBKDF2 migration.
+- Existing `Variant` price is removed. One product has one price; flavor/color/scent variants share it. Different sizes/presentations are separate products.
+- Custom product lines require a customer-selected variant. Kit lines may omit a variant and the server allocates among available variants.
+- Orders reserve stock at creation and expire after 24 hours. Cancel/expire releases reservations; deliver decrements physical and reserved stock.
+- Products with order, reservation, movement, or active-kit history are deactivated, not deleted. Physical deletion is allowed only when no history exists.
+- Reset requires maintenance mode, superadmin reauthentication, and the exact phrase `ELIMINAR DATOS`. It preserves the current superadmin, current session, `maintenance_events`, `r2_cleanup_queue`, and `app_state`; maintenance remains on after reset.
+- Public catalog and checkout return explicit errors while maintenance is on. No silent fallback to seeds or memory.
+- Dynamic kit detail uses a client-rendered `/kits/<id>` route plus `public/_redirects`; no Astro SSR adapter is required.
+- Cron expiration runs in a separate Worker that calls `POST /api/internal/expire` with a shared `CRON_SECRET`; D1 remains bound only to Pages.
+
+## TDD and verification
+
+- **TDD mode:** on for this feature, as specified by the approved implementation plan.
+- **Unit runner:** `npm test` (`vitest run --config vitest.config.ts`).
+- **Worker integration runner:** `npx vitest run --config vitest.workers.config.ts`.
+- **Type/build checks:** `npx astro check`, `npm run build`.
+- **E2E:** `npx playwright test`.
+- Each task starts with a failing test, then implements the smallest passing change, then refactors with tests green.
+- Each work-unit commit must run the checks named in its task. A failed, unavailable, or skipped check is recorded honestly.
+
+## Review and delivery policy
+
+- Receipt-driven development is on by configuration. The native review candidate is a work-unit commit or PR slice, never a TODO checkbox or the accumulated feature branch.
+- After each work-unit commit, run `gentle-ai review assess --cwd <repo> --agent opencode --base-ref <last reviewed boundary> --committed-only --json` and follow the returned transition when review is due.
+- **Delivery strategy:** `ask-on-risk`.
+- **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
+- **400-line budget risk:** high. Chained PRs are recommended.
+- **Decision needed before apply:** yes. Choose chained PRs or maintainer-approved `size:exception` before the first implementation commit if the first slice exceeds the budget.
+- **Chain strategy:** pending. Ask before creating the first PR if chained delivery is selected.
+- Slice boundaries below are provisional and must be re-estimated from work-unit commits. Split a slice further rather than exceeding the review budget.
+
+## Task checklist
+
+| ID | Task | Route | Trigger evidence |
+|---|---|---|---|
+| T1 | Cloudflare runtime, test harness, and D1 schema | Delegated writer | 2+ non-trivial files; 4+ files of configuration and schema context |
+| T2 | Domain model alignment | Delegated writer | Multiple non-trivial domain files; cross-cutting type changes |
+| T3 | HMAC password verifier, sessions, and rate limiting | Delegated writer | Multiple security-sensitive files and tests |
+| T4 | Auth routes, admin users, and superadmin bootstrap | Delegated writer | Multiple routes, middleware, and script |
+| T5 | Public catalog service and API | Delegated writer | Multiple DB/API files and tests |
+| T6 | R2 uploads and admin catalog lifecycle | Delegated writer | Multiple routes, DB helpers, and admin UI files |
+| T7 | Browser API repository and dynamic public UI | Delegated writer | Multiple data/UI/page files; broad integration |
+| T8 | Checkout transaction and confirmation token | Delegated writer | Multiple order/domain/API files; critical transaction logic |
+| T9 | Admin orders, transitions, and reassignment | Delegated writer | Multiple route, DB, and admin UI files |
+| T10 | Admin stock adjustments | Delegated writer | API, DB helper, and stock UI |
+| T11 | 24-hour expiration Worker | Delegated writer | Worker, Function, DB helper, and tests |
+| T12 | Superadmin reset and demo removal | Delegated writer | Multiple privileged routes, UI, and cleanup logic |
+| T13 | E2E, deployment, and recovery | Delegated writer | Multiple test, CI, and documentation files |
+
+**Execution note:** subagent execution is currently blocked by the OpenCode Go weekly usage limit. While blocked, do not fake delegated execution. Use a native fallback only after explicit user approval, or wait for capacity.
+
+- [ ] **T1** Add `wrangler.jsonc`, `wrangler.test.jsonc`, Worker Vitest config, D1 migration, triggers, test setup, and runtime scripts. Remove `wrangler.json`.
+- [ ] **T2** Align domain types, pricing, variant allocation, and order status with the production model.
+- [ ] **T3** Implement password verifier, secure sessions, cookie handling, origin checks, and login rate limiting.
+- [ ] **T4** Implement login/logout/session, admin middleware, user management, and superadmin bootstrap.
+- [ ] **T5** Implement public catalog reads, image serving, no-store catalog responses, and maintenance checks.
+- [ ] **T6** Implement R2 uploads, admin catalog CRUD, history guards, and admin image upload UI.
+- [ ] **T7** Replace seed/localStorage reads with `ApiRepository` and dynamic public components.
+- [ ] **T8** Implement atomic checkout, idempotency, confirmation tokens, and snapshots.
+- [ ] **T9** Implement admin order transitions, reservation release/delivery, and variant reassignment.
+- [ ] **T10** Implement idempotent stock adjustments through D1 movements.
+- [ ] **T11** Implement order expiration and the cron Worker with shared-secret invocation.
+- [ ] **T12** Implement maintenance mode, guarded reset, R2 cleanup, and remove the demo PIN.
+- [ ] **T13** Add Playwright E2E, CI checks, deployment runbook, backup/restore, and smoke procedure.
+
+## Provisional PR slices
+
+| Slice | Tasks | Approx. lines | Notes |
+|---|---|---|---|
+| PR 1 | T1 | ~500 | Runtime, schema, triggers, Worker test harness |
+| PR 2 | T2 + T3 | ~350 | Domain alignment plus auth primitives |
+| PR 3 | T4 | ~350 | Auth routes and user management |
+| PR 4 | T5 | ~250 | Public catalog and images |
+| PR 5 | T6 | ~400 | R2 uploads and catalog lifecycle |
+| PR 6 | T7 | ~500 | Browser API repository and public UI; split if needed |
+| PR 7 | T8 | ~400 | Checkout transaction and confirmation |
+| PR 8 | T9 + T10 | ~500 | Admin orders and stock; likely split |
+| PR 9 | T11 | ~150 | Expiration Worker |
+| PR 10 | T12 | ~300 | Maintenance and reset |
+| PR 11 | T13 | ~250 | E2E and runbook |
+
+## Acceptance criteria
+
+- Public catalog, prices, variants, and availability load from the server without a redeploy.
+- Four username accounts exist with correct roles; no client PIN and no email recovery.
+- Admin CRUD and stock changes are server-authorized and audited through movements/events.
+- Checkout is atomic and idempotent; overselling is prevented under concurrency.
+- Cancel, expire, deliver, and reassign produce exactly one correct stock effect.
+- Orders retain commercial snapshots and use opaque confirmation tokens.
+- Maintenance mode blocks public catalog and checkout; reset preserves only the current superadmin and required operational records.
+- R2 images are validated and cleaned through the documented queue.
+- Unit, Worker integration, type/build, and E2E checks pass or report honest limitations.
+- Deployment, backup, restore, and cron-health procedures are documented.
+
+## Progress and evidence
+
+- Specification approved and committed at `8335c7a`; HMAC+pepper amendment is uncommitted before this tracker commit.
+- Implementation plan completed at `docs/superpowers/plans/2026-12-04-cloudflare-production.md`.
+- No product code has been modified yet.
+- No implementation checks have run for this feature yet.
+
+## Next step
+
+1. Commit the specification amendment, implementation plan, and this tracker.
+2. Resolve the delivery decision: chained PRs or maintainer-approved `size:exception`.
+3. Choose the execution method: subagent-driven after the usage limit clears, or explicit native fallback.
+4. Start T1 with a failing Worker schema test and a work-unit commit.

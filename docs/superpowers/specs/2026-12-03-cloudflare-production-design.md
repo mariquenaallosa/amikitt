@@ -24,7 +24,7 @@ AmiKit will move from browser-local demo data to a production system hosted enti
 | Images | Cloudflare R2; D1 stores object keys or URLs, never image binaries or base64. |
 | Public data | Catalog, prices, variants, and availability are read dynamically and do not require a redeploy. |
 | Administrators | Four accounts: one `superadmin` and three `admin` accounts. |
-| Login | Unique username and password; no public registration and no email-based recovery. |
+| Login | Unique username and password; no public registration and no email-based recovery. Password verifiers use HMAC-SHA256 with a per-user salt and a Worker secret pepper. |
 | Product pricing | One price per product. Flavor, color, and scent are variants of that product. |
 | Presentations | Different sizes or presentations are separate products with their own prices. |
 | Variant selection | Required for individual products and optional for items in preassembled kits. |
@@ -120,7 +120,7 @@ The implementation may add indexes and supporting metadata, but must preserve th
 
 | Table or record | Responsibility |
 |---|---|
-| `admin_users` | Username, password hash, role, active state, timestamps. |
+| `admin_users` | Username, password scheme, per-user salt, keyed verifier, role, active state, timestamps. |
 | `admin_sessions` | Hashed opaque session token, user, expiry, revocation metadata. |
 | `auth_attempts` | Login throttling by normalized username and IP; never passwords. |
 | `products` | Shared product data, one current price, active state, R2 object key. |
@@ -152,7 +152,10 @@ D1 constraints enforce nonnegative stock and reservation invariants. Uniqueness 
 
 ### Authentication and authorization
 
-- Passwords use a proven adaptive password hash supported by the Workers runtime; plaintext passwords are never stored or logged.
+- Passwords are verified with HMAC-SHA256 over a per-user random salt and a Worker secret pepper; plaintext passwords are never stored or logged.
+- The pepper is a deployment secret and is not stored in D1. The user row stores only the scheme, salt, and verifier.
+- This is a deliberate free-tier security tradeoff: Workers Free provides 10 ms of CPU per invocation, while adaptive hashing at a safe work factor measured 28-124 ms. Rate limiting, four accounts, and no public signup bound the exposure.
+- `password_scheme` preserves a future migration to Argon2id or PBKDF2 if the project moves to Workers Paid or external authentication.
 - Session tokens are opaque, stored as hashes, expire, and can be revoked.
 - `admin` can manage catalog, stock, and orders.
 - `superadmin` has all `admin` capabilities plus user creation, password resets, and account deactivation.
