@@ -14,3 +14,7 @@ npm-debug.log*
 .impeccable/mocks/
 .impeccable/shots/
 .impeccable/hook.cache.json
+
+.wrangler/
+test-results/
+playwright-report/

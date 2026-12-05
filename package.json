@@ -7,7 +7,17 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "test": "vitest run"
+    "test": "vitest run --config vitest.config.ts && vitest run --config vitest.workers.config.ts",
+    "test:unit": "vitest run --config vitest.config.ts",
+    "test:worker": "vitest run --config vitest.workers.config.ts",
+    "test:e2e": "playwright test",
+    "typecheck": "astro check",
+    "db:migrate:local": "wrangler d1 migrations apply amikit --local",
+    "db:migrate:remote": "wrangler d1 migrations apply amikit --remote",
+    "preview:cloudflare": "wrangler pages dev dist",
+    "deploy:preview": "wrangler pages deploy dist --branch preview",
+    "deploy:production": "wrangler pages deploy dist --branch main",
+    "admin:create": "node scripts/create-superadmin.mjs"
   },
   "dependencies": {
     "@astrojs/react": "^7.1.9",
@@ -20,10 +30,14 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "typescript": "^6.0.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   }
 }

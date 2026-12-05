@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "amikit-test",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-11-30",
+  "d1_databases": [
+    { "binding": "DB", "database_name": "amikit-test", "database_id": "00000000-0000-0000-0000-000000000001" }
+  ],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "amikit-test-images" }],
+  "vars": {
+    "ENVIRONMENT": "test",
+    "SESSION_PEPPER": "test-pepper-with-at-least-32-bytes"
+  }
+}
