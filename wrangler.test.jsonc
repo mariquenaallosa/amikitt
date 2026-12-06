@@ -9,6 +9,7 @@
   "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "amikit-test-images" }],
   "vars": {
     "ENVIRONMENT": "test",
-    "SESSION_PEPPER": "test-pepper-with-at-least-32-bytes"
+    "SESSION_PEPPER": "test-pepper-with-at-least-32-bytes",
+    "CRON_SECRET": "test-cron-secret-with-at-least-32-bytes"
   }
 }
