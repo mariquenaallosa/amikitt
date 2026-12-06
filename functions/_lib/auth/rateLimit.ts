@@ -43,18 +43,18 @@ export async function recordLoginFailure(db: Database, scope: AttemptScope, iden
      VALUES (?, ?, ?, 1, NULL)
      ON CONFLICT(scope, identifier) DO UPDATE SET
        window_start = CASE
-         WHEN unixepoch(excluded.window_start) - unixepoch(auth_attempts.window_start) >= 900
+         WHEN ROUND((julianday(excluded.window_start) - julianday(auth_attempts.window_start)) * 86400000.0) >= 900000
            THEN excluded.window_start
          ELSE auth_attempts.window_start
        END,
        failures = CASE
-         WHEN unixepoch(excluded.window_start) - unixepoch(auth_attempts.window_start) >= 900
+         WHEN ROUND((julianday(excluded.window_start) - julianday(auth_attempts.window_start)) * 86400000.0) >= 900000
            THEN 1
          ELSE auth_attempts.failures + 1
        END,
        blocked_until = CASE
          WHEN (CASE
-           WHEN unixepoch(excluded.window_start) - unixepoch(auth_attempts.window_start) >= 900
+           WHEN ROUND((julianday(excluded.window_start) - julianday(auth_attempts.window_start)) * 86400000.0) >= 900000
              THEN 1
            ELSE auth_attempts.failures + 1
          END) >= ? THEN ?

@@ -96,6 +96,21 @@ describe('login rate limits', () => {
     await expect(consumeLoginAttempt(env.DB, 'username', 'ana', NOW)).resolves.toEqual({ allowed: true, retryAfterSeconds: 0 });
   });
 
+  it('keeps the 15-minute boundary millisecond-accurate', async () => {
+    const start = new Date('2026-12-04T00:00:00.999Z');
+    const beforeBoundary = new Date('2026-12-04T00:15:00.998Z');
+    for (let i = 0; i < 4; i++) await recordLoginFailure(env.DB, 'username', 'before-boundary', start);
+    await recordLoginFailure(env.DB, 'username', 'before-boundary', beforeBoundary);
+    const before = await env.DB.prepare(`SELECT failures, window_start FROM auth_attempts WHERE scope = 'username' AND identifier = 'before-boundary'`).first<{ failures: number; window_start: string }>();
+    expect(before).toEqual({ failures: 5, window_start: start.toISOString() });
+
+    const atBoundary = new Date('2026-12-04T00:15:00.999Z');
+    for (let i = 0; i < 4; i++) await recordLoginFailure(env.DB, 'username', 'at-boundary', start);
+    await recordLoginFailure(env.DB, 'username', 'at-boundary', atBoundary);
+    const at = await env.DB.prepare(`SELECT failures, window_start, blocked_until FROM auth_attempts WHERE scope = 'username' AND identifier = 'at-boundary'`).first<{ failures: number; window_start: string; blocked_until: string | null }>();
+    expect(at).toEqual({ failures: 1, window_start: atBoundary.toISOString(), blocked_until: null });
+  });
+
   it('blocks an IP after twenty failures and resets expired windows', async () => {
     for (let i = 0; i < 20; i++) await recordLoginFailure(env.DB, 'ip', '203.0.113.9', NOW);
     await expect(consumeLoginAttempt(env.DB, 'ip', '203.0.113.9', NOW)).resolves.toEqual({ allowed: false, retryAfterSeconds: 900 });
