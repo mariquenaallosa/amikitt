@@ -6,7 +6,15 @@ import { onRequestGet as getCatalog } from '../../functions/api/catalog';
 import { onRequestGet as getImage } from '../../functions/api/images/[...key]';
 import { availableStock, kitAvailability } from '../../src/domain/availability';
 import { productPrice } from '../../src/domain/pricing';
-import { resetDb } from './setup';
+import { createPasswordVerifier } from '../../functions/_lib/auth/password';
+import { onRequestPost as login } from '../../functions/api/auth/login';
+import { onRequestPost as upload } from '../../functions/api/admin/uploads';
+import { onRequestGet as adminCatalog } from '../../functions/api/admin/catalog';
+import { onRequestPost as createProduct } from '../../functions/api/admin/products/index';
+import { onRequestDelete as deleteProduct, onRequestPatch as patchProduct, onRequestPut as updateProduct } from '../../functions/api/admin/products/[id]';
+import { onRequestPost as createKit } from '../../functions/api/admin/kits/index';
+import { onRequestDelete as deleteKit, onRequestPut as updateKit } from '../../functions/api/admin/kits/[id]';
+import { resetDb, seedVariant } from './setup';
 
 const TS = '2026-12-04T00:00:00Z';
 
@@ -56,6 +64,7 @@ describe('listPublicCatalog', () => {
     ]);
     const catalog = await listPublicCatalog(env.DB);
     expect(catalog.kits.map((k) => k.id)).toEqual(['k1', 'k2']);
+    expect(catalog.kits.every((k) => k.active)).toBe(true);
     expect(catalog.kitItems).toHaveLength(3);
     const byId = new Map(catalog.kits.map((k) => [k.id, k]));
     expect(kitAvailability(byId.get('k1')!, catalog.kitItems, catalog.products).available).toBe(true);
@@ -117,5 +126,189 @@ describe('GET /api/images/<key>', () => {
     expect((await get(['secret', 'x.webp'])).status).toBe(404);
     expect((await get(['products', '..', 'secret', 'x.webp'])).status).toBe(404);
     expect((await get([])).status).toBe(404);
+  });
+});
+
+async function adminCookie(): Promise<string> {
+  const verifier = await createPasswordVerifier('secret', env.SESSION_PEPPER);
+  await env.DB.prepare(
+    `INSERT INTO admin_users (id, username, password_scheme, password_salt, password_verifier, role, active, created_at, updated_at, password_changed_at)
+     VALUES ('admin1', 'admin', ?, ?, ?, 'admin', 1, '${TS}', '${TS}', '${TS}')`,
+  ).bind(verifier.scheme, verifier.salt, verifier.verifier).run();
+  const response = await login({
+    request: new Request('https://amikit.test/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.7' }, body: JSON.stringify({ username: 'admin', password: 'secret' }) }),
+    env,
+  } as never);
+  return response.headers.get('Set-Cookie') ?? '';
+}
+
+const json = (method: string, url: string, cookie: string, body?: unknown) =>
+  new Request(`https://amikit.test${url}`, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
+
+function uploadRequest(cookie: string, bytes: number[] | Uint8Array, kind: string | null = 'products', name = 'x.png'): Request {
+  const form = new FormData();
+  form.set('file', new File([new Uint8Array(bytes)], name, { type: 'image/png' }));
+  if (kind) form.set('kind', kind);
+  return new Request('https://amikit.test/api/admin/uploads', { method: 'POST', headers: { Cookie: cookie }, body: form });
+}
+
+describe('POST /api/admin/uploads', () => {
+  it('requires an admin session', async () => {
+    expect((await upload({ request: uploadRequest('', PNG), env } as never)).status).toBe(401);
+  });
+
+  it('rejects a non-image signature with 415', async () => {
+    const cookie = await adminCookie();
+    const response = await upload({ request: uploadRequest(cookie, new TextEncoder().encode('not an image')), env } as never);
+    expect(response.status).toBe(415);
+  });
+
+  it('rejects files over 5 MiB and unknown kinds', async () => {
+    const cookie = await adminCookie();
+    const big = new Uint8Array(5 * 1024 * 1024 + 1);
+    big.set(PNG);
+    expect((await upload({ request: uploadRequest(cookie, big), env } as never)).status).toBe(413);
+    expect((await upload({ request: uploadRequest(cookie, PNG, 'orders'), env } as never)).status).toBe(400);
+    expect((await upload({ request: uploadRequest(cookie, PNG, null), env } as never)).status).toBe(400);
+  });
+
+  it('stores a valid image in R2 under a generated key', async () => {
+    const cookie = await adminCookie();
+    const response = await upload({ request: uploadRequest(cookie, PNG, 'kits', 'evil.exe'), env } as never);
+    expect(response.status).toBe(201);
+    const { key, url } = await response.json() as { key: string; url: string };
+    expect(key).toMatch(/^kits\/[0-9a-f-]{36}\.png$/);
+    expect(url).toBe(`/api/images/${key}`);
+    const stored = await env.IMAGES.get(key);
+    expect(stored?.httpMetadata?.contentType).toBe('image/png');
+    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(new Uint8Array(PNG));
+  });
+});
+
+describe('admin products', () => {
+  const productBody = { name: 'Crema', description: 'Rica', price: 1500, active: true, imageKey: 'products/11111111-1111-1111-1111-111111111111.webp', variants: [{ label: 'Coco', stock: 4 }, { label: 'Menta', stock: 0 }] };
+
+  it('creates a product with variants, load movements and one price', async () => {
+    const cookie = await adminCookie();
+    const response = await createProduct({ request: json('POST', '/api/admin/products', cookie, productBody), env } as never);
+    expect(response.status).toBe(201);
+    const { product } = await response.json() as { product: { id: string } };
+    const row = await env.DB.prepare(`SELECT price, image_key FROM products WHERE id = ?`).bind(product.id).first();
+    expect(row).toEqual({ price: 1500, image_key: productBody.imageKey });
+    const movements = await env.DB.prepare(`SELECT reason, stock_delta FROM stock_movements`).all();
+    expect(movements.results).toEqual([{ reason: 'load', stock_delta: 4 }]);
+    expect((await env.DB.prepare(`SELECT label, stock FROM variants ORDER BY label`).all()).results).toEqual([{ label: 'Coco', stock: 4 }, { label: 'Menta', stock: 0 }]);
+    const catalog = await (await adminCatalog({ request: json('GET', '/api/admin/catalog', cookie), env } as never)).json() as { products: { variants: unknown[] }[] };
+    expect(catalog.products[0].variants).toHaveLength(2);
+  });
+
+  it('rejects malformed product input and image keys', async () => {
+    const cookie = await adminCookie();
+    for (const body of [{ ...productBody, name: ' ' }, { ...productBody, price: -1 }, { ...productBody, imageKey: '../secret.png' }, { ...productBody, variants: [] }]) {
+      expect((await createProduct({ request: json('POST', '/api/admin/products', cookie, body), env } as never)).status).toBe(400);
+    }
+  });
+
+  it('upserts variants by id without overwriting stock and queues replaced images', async () => {
+    const cookie = await adminCookie();
+    await env.DB.batch([product('p1', 1, 'products/old.webp'), variant('v1', 'p1', 'Coco', 7, 2)]);
+    const response = await updateProduct({ request: json('PUT', '/api/admin/products/p1', cookie, { name: 'Nueva', price: 2000, active: true, imageKey: null, variants: [{ id: 'v1', label: 'Coco XL', stock: 99 }, { label: 'Nuevo', stock: 3 }] }), env, params: { id: 'p1' } } as never);
+    expect(response.status).toBe(200);
+    const variants = await env.DB.prepare(`SELECT label, stock, reserved FROM variants ORDER BY label`).all();
+    expect(variants.results).toEqual([{ label: 'Coco XL', stock: 7, reserved: 2 }, { label: 'Nuevo', stock: 3, reserved: 0 }]);
+    expect((await env.DB.prepare(`SELECT key FROM r2_cleanup_queue`).all()).results).toEqual([{ key: 'products/old.webp' }]);
+    expect((await updateProduct({ request: json('PUT', '/api/admin/products/missing', cookie, productBody), env, params: { id: 'missing' } } as never)).status).toBe(404);
+  });
+
+  it('blocks deactivation while an active kit uses the product, and always allows reactivation', async () => {
+    const cookie = await adminCookie();
+    await env.DB.batch([product('p1'), variant('v1', 'p1', 'Coco', 3, 0), kit('k1'), kitItem('k1', 'p1', 1)]);
+    const patch = (active: boolean) => patchProduct({ request: json('PATCH', '/api/admin/products/p1', cookie, { active }), env, params: { id: 'p1' } } as never);
+    const blocked = await patch(false);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toEqual({ error: 'kit_reference' });
+    await env.DB.prepare(`UPDATE kits SET active = 0 WHERE id = 'k1'`).run();
+    expect((await patch(false)).status).toBe(200);
+    await env.DB.prepare(`UPDATE kits SET active = 1 WHERE id = 'k1'`).run();
+    expect((await patch(true)).status).toBe(200);
+    expect(await env.DB.prepare(`SELECT active FROM products WHERE id = 'p1'`).first()).toEqual({ active: 1 });
+  });
+
+  it('blocks deletion when a product has stock history', async () => {
+    const cookie = await adminCookie();
+    await seedVariant({ id: 'v1', stock: 1, reserved: 0 });
+    await env.DB.prepare(`INSERT INTO stock_movements (id, variant_id, reason, stock_delta, reserved_delta, created_at) VALUES ('m1', 'v1', 'load', 1, 0, '${TS}')`).run();
+    const response = await deleteProduct({ request: json('DELETE', '/api/admin/products/p1', cookie), env, params: { id: 'p1' } } as never);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'history_exists' });
+  });
+
+  it('blocks deletion when order items reference the product', async () => {
+    const cookie = await adminCookie();
+    await seedVariant({ id: 'v1', stock: 1, reserved: 0 });
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO orders (id, code, idempotency_key, confirmation_token_hash, status, kind, customer_name, fulfillment, payment_method, total, created_at, updated_at, expires_at) VALUES ('o1', 'AK-1', 'i1', 't1', 'Pending', 'custom', 'Ana', 'pickup', 'cash', 1000, '${TS}', '${TS}', '${TS}')`),
+      env.DB.prepare(`INSERT INTO order_items (id, order_id, product_id, product_name, quantity, unit_price, line_total, sort_order) VALUES ('oi1', 'o1', 'p1', 'Test product', 1, 1000, 1000, 0)`),
+    ]);
+    const response = await deleteProduct({ request: json('DELETE', '/api/admin/products/p1', cookie), env, params: { id: 'p1' } } as never);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'history_exists' });
+  });
+
+  it('blocks deletion while a kit recipe references the product', async () => {
+    const cookie = await adminCookie();
+    await env.DB.batch([product('p1'), variant('v1', 'p1', 'Coco', 3, 0), kit('k1'), kitItem('k1', 'p1', 1)]);
+    const response = await deleteProduct({ request: json('DELETE', '/api/admin/products/p1', cookie), env, params: { id: 'p1' } } as never);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'kit_reference' });
+  });
+
+  it('deletes a clean product and queues its image keys for R2 cleanup', async () => {
+    const cookie = await adminCookie();
+    await env.DB.batch([
+      product('p1', 1, 'products/a.webp'),
+      env.DB.prepare(`INSERT INTO variants (id, product_id, label, stock, reserved, image_key, active, sort_order) VALUES ('v1', 'p1', 'Coco', 3, 0, 'products/b.webp', 1, 0)`),
+    ]);
+    const response = await deleteProduct({ request: json('DELETE', '/api/admin/products/p1', cookie), env, params: { id: 'p1' } } as never);
+    expect(response.status).toBe(200);
+    expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM products`).first<{ n: number }>())?.n).toBe(0);
+    expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM variants`).first<{ n: number }>())?.n).toBe(0);
+    expect((await env.DB.prepare(`SELECT key FROM r2_cleanup_queue ORDER BY key`).all()).results).toEqual([{ key: 'products/a.webp' }, { key: 'products/b.webp' }]);
+    expect((await deleteProduct({ request: json('DELETE', '/api/admin/products/p1', cookie), env, params: { id: 'p1' } } as never)).status).toBe(404);
+  });
+});
+
+describe('admin kits', () => {
+  it('creates a kit and replaces its recipe on update in one batch', async () => {
+    const cookie = await adminCookie();
+    await env.DB.batch([product('p1'), product('p2'), variant('v1', 'p1', 'Coco', 3, 0), variant('v2', 'p2', 'Menta', 3, 0)]);
+    const created = await createKit({ request: json('POST', '/api/admin/kits', cookie, { name: 'Mini', size: 'Mini', price: 5000, active: true, items: [{ productId: 'p1', quantity: 2 }] }), env } as never);
+    expect(created.status).toBe(201);
+    const { kit: made } = await created.json() as { kit: { id: string } };
+    const updated = await updateKit({ request: json('PUT', `/api/admin/kits/${made.id}`, cookie, { name: 'Mini 2', size: 'Mini', price: 6000, active: true, items: [{ productId: 'p2', quantity: 1 }] }), env, params: { id: made.id } } as never);
+    expect(updated.status).toBe(200);
+    expect((await env.DB.prepare(`SELECT product_id, quantity FROM kit_items WHERE kit_id = ?`).bind(made.id).all()).results).toEqual([{ product_id: 'p2', quantity: 1 }]);
+    expect(await env.DB.prepare(`SELECT name, price FROM kits WHERE id = ?`).bind(made.id).first()).toEqual({ name: 'Mini 2', price: 6000 });
+  });
+
+  it('rejects empty recipes, unknown products and duplicate lines', async () => {
+    const cookie = await adminCookie();
+    await env.DB.batch([product('p1'), variant('v1', 'p1', 'Coco', 3, 0)]);
+    const base = { name: 'Mini', size: 'Mini', price: 5000, active: true };
+    for (const items of [[], [{ productId: 'ghost', quantity: 1 }], [{ productId: 'p1', quantity: 1 }, { productId: 'p1', quantity: 2 }], [{ productId: 'p1', quantity: 0 }]]) {
+      expect((await createKit({ request: json('POST', '/api/admin/kits', cookie, { ...base, items }), env } as never)).status).toBe(400);
+    }
+  });
+
+  it('deletes a kit without order history and keeps kits that orders reference', async () => {
+    const cookie = await adminCookie();
+    await env.DB.batch([product('p1'), variant('v1', 'p1', 'Coco', 3, 0), kit('k1'), kitItem('k1', 'p1', 1), kit('k2'), kitItem('k2', 'p1', 1)]);
+    await env.DB.prepare(`INSERT INTO orders (id, code, idempotency_key, confirmation_token_hash, status, kind, kit_template_id, customer_name, fulfillment, payment_method, total, created_at, updated_at, expires_at) VALUES ('o1', 'AK-1', 'i1', 't1', 'Pending', 'kit', 'k2', 'Ana', 'pickup', 'cash', 1000, '${TS}', '${TS}', '${TS}')`).run();
+    expect((await deleteKit({ request: json('DELETE', '/api/admin/kits/k1', cookie), env, params: { id: 'k1' } } as never)).status).toBe(200);
+    const blocked = await deleteKit({ request: json('DELETE', '/api/admin/kits/k2', cookie), env, params: { id: 'k2' } } as never);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toEqual({ error: 'history_exists' });
   });
 });

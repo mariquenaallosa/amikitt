@@ -23,35 +23,35 @@ export interface PublicKit {
   availability: KitAvailability;
 }
 
-interface ProductRow {
+export interface ProductRow {
   id: string; name: string; description: string | null; category: string | null;
   price: number; image_key: string | null;
 }
-interface VariantRow {
+export interface VariantRow {
   id: string; product_id: string; label: string; stock: number; reserved: number; image_key: string | null;
 }
-interface KitRow {
+export interface KitRow {
   id: string; name: string; size: string; price: number; season: string | null;
   description: string | null; image_key: string | null; max_units: number | null;
 }
-interface KitItemRow { kit_id: string; product_id: string; quantity: number }
+export interface KitItemRow { kit_id: string; product_id: string; quantity: number }
 
-const imageUrl = (key: string | null): string | undefined => (key ? `/api/images/${key}` : undefined);
+export const imageUrl = (key: string | null): string | undefined => (key ? `/api/images/${key}` : undefined);
 
-function mapVariant(row: VariantRow): Variant {
+export function mapVariant(row: VariantRow): Variant {
   return { id: row.id, productId: row.product_id, label: row.label, photo: imageUrl(row.image_key), stock: row.stock, reserved: row.reserved };
 }
 
-function mapProduct(row: ProductRow, variants: Variant[]): Product {
+export function mapProduct(row: ProductRow, variants: Variant[], active = true): Product {
   return {
     id: row.id, name: row.name, description: row.description ?? undefined, category: row.category ?? undefined,
-    price: row.price, active: true, photo: imageUrl(row.image_key), variants,
+    price: row.price, active, photo: imageUrl(row.image_key), variants,
   };
 }
 
-function mapKit(row: KitRow): KitTemplate {
+export function mapKit(row: KitRow, active = true): KitTemplate {
   return {
-    id: row.id, name: row.name, size: row.size, price: row.price, active: true,
+    id: row.id, name: row.name, size: row.size, price: row.price, active,
     season: row.season ?? undefined, description: row.description ?? undefined,
     photo: imageUrl(row.image_key), maxUnits: row.max_units ?? undefined,
   };
@@ -80,7 +80,7 @@ export async function listPublicCatalog(db: Database): Promise<PublicCatalog> {
     products: (products.results as ProductRow[])
       .filter((row) => variantsByProduct.has(row.id))
       .map((row) => mapProduct(row, variantsByProduct.get(row.id)!)),
-    kits: (kits.results as KitRow[]).map(mapKit),
+    kits: (kits.results as KitRow[]).map((row) => mapKit(row)),
     kitItems: (kitItems.results as KitItemRow[]).map((row) => ({ kitId: row.kit_id, productId: row.product_id, quantity: row.quantity })),
   };
 }

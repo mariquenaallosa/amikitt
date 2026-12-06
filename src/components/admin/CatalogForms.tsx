@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
 import type { ActionResult } from '../../data/adminActions';
-import { PHOTO_MAX_CHARS, KIT_SIZES, formatARS, kitAvailability, parseWhole, productPrice } from '../../domain';
+import { KIT_SIZES, formatARS, kitAvailability, parseWhole, productPrice } from '../../domain';
 import type { CatalogErrors, KitFormValues, KitItemFormValues, Product, ProductFormValues, VariantFormValues } from '../../domain';
 import { PlusIcon } from '../builder/icons';
-import { fileToDataUrl } from './photo';
+import { imageUrlForKey, uploadImage } from './photo';
 
 const fieldId = (key: string) => `f-${key.replace(/\./g, '-')}`;
 const keyOfId = (id: string) => id.replace(/^f-/, '').replace(/-/g, '.');
@@ -74,6 +74,7 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<CatalogErrors>({});
   const [photoMessage, setPhotoMessage] = useState('');
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -90,11 +91,17 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
+    setPhotoMessage('');
+    setUploadPercent(0);
     try {
-      set('photo', await fileToDataUrl(file));
-      setPhotoMessage('Foto cargada y reducida. Queda guardada solo en este navegador.');
+      const uploaded = await uploadImage(file, 'products', setUploadPercent);
+      // The returned R2 key is what gets saved; the form keeps its image URL (`/api/images/<key>`).
+      set('photo', imageUrlForKey(uploaded.key));
+      setPhotoMessage('Foto subida. Se guarda cuando guardás el producto.');
     } catch (error) {
-      setPhotoMessage(error instanceof Error ? error.message : 'No pudimos cargar la foto.');
+      setPhotoMessage(error instanceof Error ? error.message : 'No pudimos subir la foto.');
+    } finally {
+      setUploadPercent(null);
     }
     event.target.value = '';
   };
@@ -149,13 +156,13 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
         </div>
         <div className="ad-field">
           <label htmlFor="f-photo-file">O subir una foto</label>
-          <input className="ad-input" id="f-photo-file" type="file" accept="image/*" onChange={onFile} aria-describedby="photo-note" />
+          <input className="ad-input" id="f-photo-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={onFile} disabled={uploadPercent !== null} aria-describedby="photo-note" />
           <p id="photo-note" className="ad-hint">
-            La foto se reduce y se guarda solo en este navegador (hasta unos {Math.round(PHOTO_MAX_CHARS / 1333)} KB). En el sitio real
-            iría a un servicio de archivos.
+            JPG, PNG o WebP de hasta 5 MB. La foto se sube al servidor de imágenes.
           </p>
+          {uploadPercent !== null && <progress max={100} value={uploadPercent} aria-label="Subiendo foto">{uploadPercent}%</progress>}
           <p role="status" aria-live="polite" className="ad-hint">
-            {photoMessage}
+            {uploadPercent !== null ? `Subiendo foto… ${uploadPercent}%` : photoMessage}
           </p>
         </div>
         {previewable && <img className="photo-preview" src={values.photo} alt="Vista previa de la foto del producto" />}
@@ -218,7 +225,7 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
       </fieldset>
 
       <div className="cat-actions">
-        <button type="submit" className="ad-btn" data-kind="primary" disabled={busy} aria-busy={busy || undefined}>
+        <button type="submit" className="ad-btn" data-kind="primary" disabled={busy || uploadPercent !== null} aria-busy={busy || undefined}>
           {existing ? 'Guardar cambios' : 'Crear producto'}
         </button>
         <button type="button" className="ad-btn" onClick={onCancel}>

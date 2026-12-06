@@ -1,44 +1,69 @@
-import { PHOTO_MAX_CHARS } from '../../domain';
+export type UploadKind = 'products' | 'kits';
 
-const MAX_SIDE = 480;
+export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
-function load(file: File): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('No pudimos leer esa imagen. Probá con un JPG o PNG.'));
-    };
-    img.src = url;
-  });
+export interface UploadedImage {
+  key: string;
+  url: string;
+}
+
+const ERRORS: Record<string, string> = {
+  unsupported_image: 'Ese archivo no es una imagen JPG, PNG o WebP válida.',
+  file_too_large: 'La foto pesa más de 5 MB. Elegí una más chica.',
+  unauthorized: 'Tu sesión venció. Volvé a ingresar para subir fotos.',
+  invalid_kind: 'No pudimos identificar dónde va la foto. Recargá la página.',
+  file_required: 'Elegí un archivo de imagen.',
+};
+
+const IMAGE_ROUTE = '/api/images/';
+
+/** Public URL used to preview an uploaded image from its R2 key. */
+export const imageUrlForKey = (key: string): string => `${IMAGE_ROUTE}${key}`;
+
+/** The R2 key behind an uploaded image URL, or null for any other photo reference. */
+export function imageKeyFromUrl(photo: string): string | null {
+  return photo.startsWith(IMAGE_ROUTE) ? photo.slice(IMAGE_ROUTE.length) : null;
+}
+
+function messageFor(status: number, body: string): string {
+  try {
+    const code = (JSON.parse(body) as { error?: string }).error;
+    if (code && ERRORS[code]) return ERRORS[code];
+  } catch {
+    // Fall through to the status-based message.
+  }
+  if (status === 401) return ERRORS.unauthorized;
+  if (status === 413) return ERRORS.file_too_large;
+  if (status === 415) return ERRORS.unsupported_image;
+  return 'No pudimos subir la foto. Probá de nuevo en un rato.';
 }
 
 /**
- * Shrinks a chosen image into a small JPEG data URL so it fits in localStorage.
- * Tries smaller sizes until it is under the cap; rejects with a Spanish message.
+ * Uploads a chosen image to R2 through the admin API (multipart, never base64).
+ * Reports progress as a 0-100 percentage and rejects with a Spanish message.
  */
-export async function fileToDataUrl(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) throw new Error('Elegí un archivo de imagen.');
-  const img = await load(file);
-  for (const [side, quality] of [
-    [MAX_SIDE, 0.8],
-    [320, 0.7],
-    [200, 0.6],
-  ] as const) {
-    const scale = Math.min(1, side / Math.max(img.width, img.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.width * scale));
-    canvas.height = Math.max(1, Math.round(img.height * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Tu navegador no pudo procesar la imagen.');
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const url = canvas.toDataURL('image/jpeg', quality);
-    if (url.length <= PHOTO_MAX_CHARS) return url;
-  }
-  throw new Error('La foto es demasiado pesada para guardarla en este dispositivo. Elegí una más chica.');
+export function uploadImage(file: File, kind: UploadKind, onProgress?: (percent: number) => void): Promise<UploadedImage> {
+  if (!file.type.startsWith('image/')) return Promise.reject(new Error('Elegí un archivo de imagen.'));
+  if (file.size > MAX_UPLOAD_BYTES) return Promise.reject(new Error(ERRORS.file_too_large));
+  return new Promise((resolve, reject) => {
+    const form = new FormData();
+    form.set('kind', kind);
+    form.set('file', file);
+    const request = new XMLHttpRequest();
+    request.open('POST', '/api/admin/uploads');
+    request.withCredentials = true;
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress?.(Math.round((event.loaded / event.total) * 100));
+    };
+    request.onerror = () => reject(new Error('No hay conexión. Revisá internet y probá de nuevo.'));
+    request.onload = () => {
+      if (request.status !== 201) return reject(new Error(messageFor(request.status, request.responseText)));
+      try {
+        resolve(JSON.parse(request.responseText) as UploadedImage);
+      } catch {
+        reject(new Error(messageFor(500, '')));
+      }
+    };
+    request.send(form);
+  });
 }
