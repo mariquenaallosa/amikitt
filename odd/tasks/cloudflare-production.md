@@ -98,8 +98,8 @@ Shared inventory, private administration, atomic reservations, and operational r
 | Slice | Tasks | Approx. lines | Notes |
 |---|---|---|---|
 | PR 1 | T1 | ~500 | Runtime, schema, triggers, Worker test harness |
-| PR 2 | T2 + T3 | ~350 | Domain alignment plus auth primitives |
-| PR 3 | T4 | ~350 | Auth routes and user management |
+| PR 2 | T2 | ~440 | Domain alignment; over budget, split or request exception |
+| PR 3 | T3 + T4 | ~650 | Auth primitives, routes, and user management; split |
 | PR 4 | T5 | ~250 | Public catalog and images |
 | PR 5 | T6 | ~400 | R2 uploads and catalog lifecycle |
 | PR 6 | T7 | ~500 | Browser API repository and public UI; split if needed |
