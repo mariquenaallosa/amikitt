@@ -63,6 +63,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T8 assessment is `medium` risk and `review_due: false` (`under_budget`, 940 changed lines, base `18024b4`); no review was started. The assessment was run before the trailing-blank-line amend; code content is otherwise identical.
 - T9 assessment is `medium` risk and `review_due: false` (`under_budget`, 963 changed lines, base `521a290`); no review was started.
 - T10 assessment is `medium` risk and `review_due: false` (`under_budget`, 438 changed lines, base `f02988d`); no review was started.
+- T11 assessment is `medium` risk and `review_due: false` (`under_budget`, 272 changed lines, base `16cd336`); no review was started.
 - **Delivery strategy:** `single-pr` with maintainer-approved `size:exception` (2026-12-06).
 - **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
 - **400-line budget risk:** high. The maintainer explicitly accepted one large PR despite the budget.
@@ -101,7 +102,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - [x] **T8** Implement atomic checkout, idempotency, confirmation tokens, and snapshots. Commit `199a763`; assessment `medium`/`under_budget`, no review due.
 - [x] **T9** Implement admin order transitions, reservation release/delivery, and variant reassignment. Commit `415f200`; assessment `medium`/`under_budget`, no review due.
 - [x] **T10** Implement idempotent stock adjustments through D1 movements. Commit `5cbd43a`; assessment `medium`/`under_budget`, no review due.
-- [ ] **T11** Implement order expiration and the cron Worker with shared-secret invocation.
+- [x] **T11** Implement order expiration and the cron Worker with shared-secret invocation. Commit `d026280`; assessment `medium`/`under_budget`, no review due.
 - [ ] **T12** Implement maintenance mode, guarded reset, R2 cleanup, and remove the demo PIN.
 - [ ] **T13** Add Playwright E2E, CI checks, deployment runbook, backup/restore, and smoke procedure.
 
@@ -151,12 +152,15 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T10 committed at `5cbd43a feat: enforce stock adjustments through D1` (9 files, 438 changed lines). Verified: `test/worker/orders.test.ts` (39 tests), `npm test` (219 unit + 84 Worker tests), `npx astro check` (0 errors, 13 hints), `npm run build` (9 pages); `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
 - T10 behavior: `adjustStock` records one `adjust:<operationId>` movement with `INSERT OR IGNORE`; set mode computes its delta at insert time so concurrent sets do not drift; the stock trigger owns the physical update and rejects stock below reserved. `GET /api/admin/stock-movements` bounds the history to 500 rows. `StockPage` no longer reads or clones products; quick adjustments and the form call `POST /api/admin/stock` and reload. `saveProductAction` no longer posts the duplicate initial `load` movement because the product API already records it.
 - T10 deviations: added `invalid_amount` to the adjustment result codes; zero-delta adjustments are accepted and recorded; the old pure `adjustStock` domain function and its tests remain but are unused by the UI. Residual risks: a replayed `operationId` with a different payload returns ok without applying the new payload; the `load` vs `adjust` label is chosen from the pre-insert stock read, so a concurrent set can mislabel only the reason; screens other than Stock and Orders still lack per-area load banners; no UI test covers `StockPage`.
+- T11 committed at `d026280 feat: expire pending orders with an idempotent cron worker` (7 files, 272 changed lines). Verified: `test/worker/expiration.test.ts` (10 tests), `npm test` (219 unit + 94 Worker tests), `npx astro check` (0 errors, 13 hints), `npm run build` (9 pages); `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
+- T11 behavior: `expirePendingOrders` records a `cron_runs` run, expires up to 500 overdue Pending orders through `transitionOrder`, treats concurrent losers as zero, continues after per-order failures, and closes the run as `ok` or `failed` with a bounded error message. `POST /api/internal/expire` uses a constant-time bearer comparison against `CRON_SECRET`. The separate Worker posts to `https://amikit.pages.dev/api/internal/expire` on a 15-minute cron and fails visibly on non-2xx.
+- T11 deviations: no `.env.example` change because the optional edit was denied; the Cron Worker lives outside the root tsconfig/Vitest and is hand-reviewed rather than type-checked or unit-tested. Residual risks: the real cron deployment and both `wrangler secret put CRON_SECRET` steps remain manual; Pages and Worker secrets must match; only 500 orders per run are processed (the next cron continues); preview deployments need their own `APP_URL` and secret.
 - Delivery decision: the maintainer chose one PR and explicitly approved `size:exception` on 2026-12-06. `single-pr` is now the recorded strategy; the ~4,000-line combined diff will be reviewed as one PR.
 - Remaining risk: T1 and T2 native review authority is not cleared. Resolve the review boundary before treating either commit as review-approved.
 
 ## Next step
 
-1. Start T11 (24-hour order expiration, internal shared-secret endpoint, and cron Worker evidence) as the next work-unit commit.
+1. Start T12 (maintenance mode, guarded reset with superadmin preservation, R2 cleanup, and removal of the demo PIN/local demo state) as the next work-unit commit.
 2. Keep the T2 transitional legacy-`localStorage` risk visible until the remaining browser repository paths are removed.
-3. Address the T4/T6/T6b/T7/T8/T9/T10 non-blocking warnings and residual risks during later hardening or when touching the affected files.
+3. Address the T4/T6/T6b/T7/T8/T9/T10/T11 non-blocking warnings and residual risks during later hardening or when touching the affected files.
 4. Prepare the single PR after T13, with the approved `size:exception` recorded.
