@@ -50,6 +50,8 @@ Shared inventory, private administration, atomic reservations, and operational r
 
 - Receipt-driven development is on by configuration. The native review candidate is a work-unit commit or PR slice, never a TODO checkbox or the accumulated feature branch.
 - After each work-unit commit, run `gentle-ai review assess --cwd <repo> --agent opencode --base-ref <last reviewed boundary> --committed-only --json` and follow the returned transition when review is due.
+- T1 review is deferred: the 15-file candidate exceeded the native lens context budget and no review authority was created.
+- T2 review found a transitional legacy-`localStorage` blocker. The blocker is accepted as expected demo state because the approved spec forbids migrating demo data; the `LocalStorageRepository` is replaced in T7.
 - **Delivery strategy:** `ask-on-risk`.
 - **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
 - **400-line budget risk:** high. Chained PRs are recommended.
@@ -75,10 +77,10 @@ Shared inventory, private administration, atomic reservations, and operational r
 | T12 | Superadmin reset and demo removal | Delegated writer | Multiple privileged routes, UI, and cleanup logic |
 | T13 | E2E, deployment, and recovery | Delegated writer | Multiple test, CI, and documentation files |
 
-**Execution note:** subagent execution is currently blocked by the OpenCode Go weekly usage limit. While blocked, do not fake delegated execution. Use a native fallback only after explicit user approval, or wait for capacity.
+**Execution note:** implementation is running through a Codex worker managed by Orca on `feat/cloudflare-production`. The OpenCode subagent route remains blocked by its weekly usage limit; do not fake delegated execution.
 
-- [ ] **T1** Add `wrangler.jsonc`, `wrangler.test.jsonc`, Worker Vitest config, D1 migration, triggers, test setup, and runtime scripts. Remove `wrangler.json`.
-- [ ] **T2** Align domain types, pricing, variant allocation, and order status with the production model.
+- [x] **T1** Add `wrangler.jsonc`, `wrangler.test.jsonc`, Worker Vitest config, D1 migration, triggers, test setup, and runtime scripts. Remove `wrangler.json`. Commit `673bced`.
+- [ ] **T2** Align domain types, pricing, variant allocation, and order status with the production model. Commit `dbcf97f`; partial because the native review found a transitional legacy-`localStorage` blocker; no migration or fallback was added per spec.
 - [ ] **T3** Implement password verifier, secure sessions, cookie handling, origin checks, and login rate limiting.
 - [ ] **T4** Implement login/logout/session, admin middleware, user management, and superadmin bootstrap.
 - [ ] **T5** Implement public catalog reads, image serving, no-store catalog responses, and maintenance checks.
@@ -122,14 +124,15 @@ Shared inventory, private administration, atomic reservations, and operational r
 
 ## Progress and evidence
 
-- Specification approved and committed at `8335c7a`; HMAC+pepper amendment is uncommitted before this tracker commit.
-- Implementation plan completed at `docs/superpowers/plans/2026-12-04-cloudflare-production.md`.
-- No product code has been modified yet.
-- No implementation checks have run for this feature yet.
+- Specification approved at `8335c7a`; HMAC+pepper amendment committed at `8032f5c`.
+- Implementation plan and aligned tracker committed at `8032f5c`.
+- T1 committed at `673bced feat: add Cloudflare runtime and D1 schema`. Verified: `npm test` (213 unit + 2 Worker tests), `npx astro check` (0 errors), `npm run build` passed. T1 native review was not created because the 15-file candidate exceeded the lens context budget.
+- T2 committed at `dbcf97f feat: align domain model with production pricing and variants` (18 files, 442 changed lines). Verified: `npm test` (213 unit + 2 Worker tests), `npx astro check` (0 errors, 14 hints), `npm run build` passed; `git status` clean.
+- T2 review finding: legacy `localStorage` records with `Variant.price` but no `Product.price` can produce `undefined`/`NaN` in admin forms. Accepted as transitional demo state; no migration or fallback was added because the approved spec forbids demo-data migration and T7 replaces `LocalStorageRepository` with `ApiRepository`.
+- Remaining risk: T1 and T2 native review authority is not cleared. Resolve the review boundary before treating either commit as review-approved.
 
 ## Next step
 
-1. Commit the specification amendment, implementation plan, and this tracker.
-2. Resolve the delivery decision: chained PRs or maintainer-approved `size:exception`.
-3. Choose the execution method: subagent-driven after the usage limit clears, or explicit native fallback.
-4. Start T1 with a failing Worker schema test and a work-unit commit.
+1. Choose the chain strategy (`stacked-to-main` or `feature-branch-chain`) before creating the first PR.
+2. Start T3 (HMAC password verifier, sessions, and rate limiting) as the next work-unit commit.
+3. Keep the T2 transitional legacy-`localStorage` risk visible until T7 removes the browser repository.
