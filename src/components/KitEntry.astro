@@ -1,6 +1,5 @@
 ---
-import { seed } from '../data/seed';
-import { formatARS, kitAvailability, availabilityLabel, kitPhoto, kitRecipe } from '../domain';
+import { kitPhoto } from '../domain';
 import type { KitTemplate } from '../domain';
 import KitPhoto from './KitPhoto.astro';
 import AvailabilityBadge from './ui/AvailabilityBadge.astro';
@@ -11,12 +10,10 @@ interface Props {
   index: number;
 }
 const { kit, index } = Astro.props;
-const { available } = kitAvailability(kit, seed.kitItems, seed.products);
-const recipe = kitRecipe(kit.id, seed.kitItems, seed.products);
 const tilt = index % 2 === 0 ? -2 : 1.5;
 ---
 
-<article class="entry" data-kit-id={kit.id} data-available={String(available)}>
+<article class="entry" data-kit-id={kit.id} data-available="false">
   <div class="entry-photo">
     <a href={`/kits/${kit.id}`} tabindex="-1" aria-hidden="true">
       <KitPhoto src={kitPhoto(kit)} alt={`Kit ${kit.name}`} tilt={tilt} sizes="(min-width: 48rem) 20rem, 60vw" />
@@ -32,17 +29,12 @@ const tilt = index % 2 === 0 ? -2 : 1.5;
 
     <div class="entry-meta">
       <PriceLabel price={kit.price} data-kit-price />
-      <AvailabilityBadge status={available ? 'ready' : 'out_of_stock'} data-kit-badge />
+      <AvailabilityBadge status="out_of_stock" data-kit-badge />
     </div>
 
     <ul class="recipe" aria-label={`Contenido del kit ${kit.name}`} data-kit-recipe>
       {
-        recipe.map((line) => (
-          <li>
-            <span class="qty num">{line.quantity}</span>
-            <span class="recipe-name">{line.name}</span>
-          </li>
-        ))
+        <li><span class="recipe-name">Cargando contenido…</span></li>
       }
     </ul>
 
@@ -51,8 +43,8 @@ const tilt = index % 2 === 0 ? -2 : 1.5;
         class="btn btn-primary btn-order"
         href={`/pedido?kit=${kit.id}`}
         data-needs-stock
-        aria-disabled={available ? undefined : 'true'}
-        tabindex={available ? undefined : -1}
+        aria-disabled="true"
+        tabindex="-1"
       >
         Pedir este kit
       </a>

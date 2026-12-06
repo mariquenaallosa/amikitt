@@ -39,6 +39,12 @@ function cookieValue(request: Request): string | null {
   return null;
 }
 
+/** Hashes the presented session token for a targeted server-side session mutation. */
+export async function currentSessionHash(request: Request): Promise<string | null> {
+  const token = cookieValue(request);
+  return token ? sha256(token) : null;
+}
+
 export async function createSession(
   db: Database,
   userId: string,
