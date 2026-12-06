@@ -54,6 +54,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T2 review found a transitional legacy-`localStorage` blocker. The blocker is accepted as expected demo state because the approved spec forbids migrating demo data; the `LocalStorageRepository` is replaced in T7.
 - T3 review is approved and acknowledged under lineage `review-09ec7b955d11eb9c`; authority is burned. One non-blocking reliability warning remains: assert the just-before-expiry lockout outcome in `test/worker/auth.test.ts`.
 - T4 review is approved and acknowledged under lineage `review-4c2d764b71ed45d3`; authority is burned. Eight blockers were resolved in the bounded correction; six non-blocking warnings remain for later hardening.
+- T5 assessment is `medium` risk and `review_due: false` (`under_budget`, 251 changed lines); no review was started.
 - **Delivery strategy:** `ask-on-risk`.
 - **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
 - **400-line budget risk:** high. Chained PRs are recommended.
@@ -85,7 +86,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - [ ] **T2** Align domain types, pricing, variant allocation, and order status with the production model. Commit `dbcf97f`; partial because the native review found a transitional legacy-`localStorage` blocker; no migration or fallback was added per spec.
 - [x] **T3** Implement password verifier, secure sessions, cookie handling, origin checks, and login rate limiting. Commits `7b0da1b` and `a1d43f1`; native review approved and acknowledged.
 - [x] **T4** Implement login/logout/session, admin middleware, user management, and superadmin bootstrap. Commits `725aab3` and `c0d4766`; native review approved and acknowledged.
-- [ ] **T5** Implement public catalog reads, image serving, no-store catalog responses, and maintenance checks.
+- [x] **T5** Implement public catalog reads, image serving, no-store catalog responses, and maintenance checks. Commit `79f5b36`; assessment `medium`/`under_budget`, no review due.
 - [ ] **T6** Implement R2 uploads, admin catalog CRUD, history guards, and admin image upload UI.
 - [ ] **T7** Replace seed/localStorage reads with `ApiRepository` and dynamic public components.
 - [ ] **T8** Implement atomic checkout, idempotency, confirmation tokens, and snapshots.
@@ -135,11 +136,13 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T3 native review approved and acknowledged under lineage `review-09ec7b955d11eb9c`; authority burned. Non-blocking warning: add a just-before-expiry lockout assertion to `test/worker/auth.test.ts`.
 - T4 committed at `725aab3 feat: add username login and superadmin user management` plus `c0d4766 fix: harden admin user updates and bootstrap prompt`. Verified: `npx vitest run --config vitest.workers.config.ts test/worker/auth.test.ts` (17 tests), `npm test` (213 unit + 17 Worker tests), `npm run typecheck` (0 errors), and `git status` clean.
 - T4 native review approved and acknowledged under lineage `review-4c2d764b71ed45d3`; authority burned. Eight blockers were resolved by the bounded 74-line correction. Six non-blocking warnings remain for later hardening: `[id].ts` role/deactivation edge cases, `http.ts` JSON helper behavior, login input handling, and the bootstrap prompt path.
+- T5 committed at `79f5b36 feat: expose dynamic public catalog and images` (5 files, 251 changed lines). Verified: `npx vitest run --config vitest.workers.config.ts test/worker/catalog.test.ts` (9 tests), `npm test` (213 unit + 26 Worker tests), `npx astro check` (0 errors, 14 hints), `npm run build` passed; `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
+- T5 deviation: the catalog read uses one `db.batch()` of four statements (products, variants, kits, kit_items) instead of three because recipe rows are a separate read; `getPublicKit` returns `{ kit, items, availability }`.
 - Remaining risk: T1 and T2 native review authority is not cleared. Resolve the review boundary before treating either commit as review-approved.
 
 ## Next step
 
 1. Choose the chain strategy (`stacked-to-main` or `feature-branch-chain`) before creating the first PR.
-2. Start T5 (public catalog service and API) as the next work-unit commit.
+2. Start T6 (R2 uploads and admin catalog lifecycle) as the next work-unit commit.
 3. Keep the T2 transitional legacy-`localStorage` risk visible until T7 removes the browser repository.
 4. Address the T4 non-blocking warnings during later hardening or when touching the affected files.
