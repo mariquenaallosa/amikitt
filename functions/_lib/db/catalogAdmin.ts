@@ -22,7 +22,7 @@ export interface KitInput {
 }
 export type Failure = 'not_found' | 'invalid' | 'kit_reference' | 'history_exists';
 
-const imageKeyPattern = (prefix: 'products' | 'kits') => new RegExp(`^${prefix}/[0-9a-zA-Z._-]+\\.(jpg|png|webp)$`);
+const imageKeyPattern = (prefix: 'products' | 'kits') => new RegExp(`^${prefix}/[0-9a-zA-Z._-]+\\.(jpg|jpeg|webp)$`);
 const isWhole = (value: unknown, min: number): value is number => Number.isInteger(value) && (value as number) >= min;
 const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
 const optional = (value: unknown): string | null => text(value) || null;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, FormEvent } from 'react';
+import type { UploadKind } from './photo';
 import type { ActionResult } from '../../data/adminActions';
 import { KIT_SIZES, formatARS, kitAvailability, parseWhole, productPrice } from '../../domain';
 import type { CatalogErrors, KitFormValues, KitItemFormValues, Product, ProductFormValues, VariantFormValues } from '../../domain';
@@ -63,6 +64,77 @@ function ErrorSummary({ errors, summaryRef }: { errors: CatalogErrors; summaryRe
   );
 }
 
+interface ImageFieldProps {
+  id: string;
+  label: string;
+  kind: UploadKind;
+  value: string;
+  onChange: (url: string) => void;
+  error?: string;
+  alt: string;
+}
+
+/** Optional JPEG/WebP image: optimized in the browser, uploaded to R2, previewed from `/api/images/<key>`. */
+function ImageField({ id, label, kind, value, onChange, error, alt }: ImageFieldProps) {
+  const [percent, setPercent] = useState<number | null>(null);
+  const [message, setMessage] = useState('');
+  const shown = value.startsWith('data:') ? '' : value;
+
+  const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    setMessage('');
+    setPercent(0);
+    try {
+      const uploaded = await uploadImage(file, kind, setPercent);
+      onChange(imageUrlForKey(uploaded.key));
+      setMessage('Foto subida. Se guarda cuando guardás los cambios.');
+    } catch (uploadError) {
+      setMessage(uploadError instanceof Error ? uploadError.message : 'No pudimos subir la foto.');
+    } finally {
+      setPercent(null);
+    }
+    input.value = '';
+  };
+
+  return (
+    <div className="photo-field">
+      <div className="ad-field">
+        <label htmlFor={id}>{label}</label>
+        <input
+          className="ad-input"
+          id={id}
+          type="file"
+          accept="image/jpeg,image/webp"
+          onChange={onFile}
+          disabled={percent !== null}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={`${id}-note`}
+        />
+        <p id={`${id}-note`} className="ad-hint">
+          Opcional. JPG o WebP; la reducimos y la pasamos a WebP de hasta 1 MB antes de subirla.
+        </p>
+        {percent !== null && (
+          <progress max={100} value={percent} aria-label="Subiendo foto">
+            {percent}%
+          </progress>
+        )}
+        <p role="status" aria-live="polite" className="ad-hint">
+          {percent !== null ? `Subiendo foto… ${percent}%` : message}
+        </p>
+        {error && <p className="ad-error">{error}</p>}
+      </div>
+      {shown && !error && <img className="photo-preview" src={shown} alt={alt} />}
+      {shown && (
+        <button type="button" className="ad-btn" onClick={() => onChange('')}>
+          Quitar foto
+        </button>
+      )}
+    </div>
+  );
+}
+
 interface ProductFormProps {
   initial: ProductFormValues;
   existing?: Product;
@@ -73,8 +145,6 @@ interface ProductFormProps {
 export function ProductForm({ initial, existing, onSave, onCancel }: ProductFormProps) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<CatalogErrors>({});
-  const [photoMessage, setPhotoMessage] = useState('');
-  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const summaryRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -88,24 +158,6 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
   const setVariant = (index: number, patch: Partial<VariantFormValues>) =>
     setValues((v) => ({ ...v, variants: v.variants.map((x, i) => (i === index ? { ...x, ...patch } : x)) }));
 
-  const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    setPhotoMessage('');
-    setUploadPercent(0);
-    try {
-      const uploaded = await uploadImage(file, 'products', setUploadPercent);
-      // The returned R2 key is what gets saved; the form keeps its image URL (`/api/images/<key>`).
-      set('photo', imageUrlForKey(uploaded.key));
-      setPhotoMessage('Foto subida. Se guarda cuando guardás el producto.');
-    } catch (error) {
-      setPhotoMessage(error instanceof Error ? error.message : 'No pudimos subir la foto.');
-    } finally {
-      setUploadPercent(null);
-    }
-    event.target.value = '';
-  };
-
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -114,8 +166,6 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
     if (!result.ok && result.errors) setErrors(result.errors);
     else if (!result.ok) setErrors({ form: result.message });
   };
-
-  const previewable = values.photo && !errors.photo;
 
   return (
     <form className="ad-card cat-form" onSubmit={submit} onChange={clearOnEdit(setErrors)} noValidate aria-labelledby="product-form-title">
@@ -141,37 +191,7 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
         </div>
       </div>
 
-      <div className="photo-field">
-        <div className="ad-field">
-          <label htmlFor="f-photo">Foto: ruta del sitio o link (opcional)</label>
-          <input
-            className="ad-input"
-            {...fieldProps(errors, 'photo')}
-            value={values.photo.startsWith('data:') ? '' : values.photo}
-            placeholder="/img/producto.jpg"
-            autoComplete="off"
-            onChange={(e) => set('photo', e.target.value)}
-          />
-          <FieldError errors={errors} k="photo" />
-        </div>
-        <div className="ad-field">
-          <label htmlFor="f-photo-file">O subir una foto</label>
-          <input className="ad-input" id="f-photo-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={onFile} disabled={uploadPercent !== null} aria-describedby="photo-note" />
-          <p id="photo-note" className="ad-hint">
-            JPG, PNG o WebP de hasta 5 MB. La foto se sube al servidor de imágenes.
-          </p>
-          {uploadPercent !== null && <progress max={100} value={uploadPercent} aria-label="Subiendo foto">{uploadPercent}%</progress>}
-          <p role="status" aria-live="polite" className="ad-hint">
-            {uploadPercent !== null ? `Subiendo foto… ${uploadPercent}%` : photoMessage}
-          </p>
-        </div>
-        {previewable && <img className="photo-preview" src={values.photo} alt="Vista previa de la foto del producto" />}
-        {values.photo && (
-          <button type="button" className="ad-btn" onClick={() => set('photo', '')}>
-            Quitar foto
-          </button>
-        )}
-      </div>
+      <ImageField id="f-photo" label="Foto del producto" kind="products" value={values.photo} onChange={(url) => set('photo', url)} error={errors.photo} alt="Vista previa de la foto del producto" />
 
       <label className="ad-check">
         <input type="checkbox" checked={values.active} onChange={(e) => set('active', e.target.checked)} />
@@ -208,6 +228,15 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
                 </div>
               )}
             </div>
+            <ImageField
+              id={fieldId(`variants.${i}.photo`)}
+              label={`Foto de la variante ${i + 1}`}
+              kind="products"
+              value={variant.photo}
+              onChange={(url) => setVariant(i, { photo: url })}
+              error={errors[`variants.${i}.photo`]}
+              alt={`Vista previa de la variante ${variant.label || i + 1}`}
+            />
             {!variant.id && values.variants.length > 1 && (
               <div>
                 <button type="button" className="ad-btn" onClick={() => setValues((v) => ({ ...v, variants: v.variants.filter((_, n) => n !== i) }))}>
@@ -225,7 +254,7 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
       </fieldset>
 
       <div className="cat-actions">
-        <button type="submit" className="ad-btn" data-kind="primary" disabled={busy || uploadPercent !== null} aria-busy={busy || undefined}>
+        <button type="submit" className="ad-btn" data-kind="primary" disabled={busy} aria-busy={busy || undefined}>
           {existing ? 'Guardar cambios' : 'Crear producto'}
         </button>
         <button type="button" className="ad-btn" onClick={onCancel}>
@@ -321,6 +350,7 @@ export function KitForm({ initial, existingName, products, onSave, onCancel }: K
         <label htmlFor="f-description">Descripción (opcional)</label>
         <textarea className="ad-textarea" id="f-description" value={values.description} onChange={(e) => set('description', e.target.value)} />
       </div>
+      <ImageField id="f-photo" label="Foto del kit" kind="kits" value={values.photo ?? ''} onChange={(url) => set('photo', url)} error={errors.photo} alt="Vista previa de la foto del kit" />
       <label className="ad-check">
         <input type="checkbox" checked={values.active} onChange={(e) => set('active', e.target.checked)} />
         Activo (visible en el sitio)

@@ -146,17 +146,26 @@ const json = (method: string, url: string, cookie: string, body?: unknown) =>
   new Request(`https://amikit.test${url}`, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
+const JPEG = [0xff, 0xd8, 0xff, 0xe0, 1, 2, 3];
+const WEBP = [0x52, 0x49, 0x46, 0x46, 4, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 1, 2, 3];
+const MAX_IMAGE_BYTES = 1024 * 1024;
 
-function uploadRequest(cookie: string, bytes: number[] | Uint8Array, kind: string | null = 'products', name = 'x.png'): Request {
+function uploadRequest(cookie: string, bytes: number[] | Uint8Array, kind: string | null = 'products', name = 'x.jpg', type = 'image/jpeg'): Request {
   const form = new FormData();
-  form.set('file', new File([new Uint8Array(bytes)], name, { type: 'image/png' }));
+  form.set('file', new File([new Uint8Array(bytes)], name, { type }));
   if (kind) form.set('kind', kind);
   return new Request('https://amikit.test/api/admin/uploads', { method: 'POST', headers: { Cookie: cookie }, body: form });
 }
 
+function padded(signature: number[], size: number): Uint8Array {
+  const bytes = new Uint8Array(size);
+  bytes.set(signature);
+  return bytes;
+}
+
 describe('POST /api/admin/uploads', () => {
   it('requires an admin session', async () => {
-    expect((await upload({ request: uploadRequest('', PNG), env } as never)).status).toBe(401);
+    expect((await upload({ request: uploadRequest('', JPEG), env } as never)).status).toBe(401);
   });
 
   it('rejects a non-image signature with 415', async () => {
@@ -165,25 +174,47 @@ describe('POST /api/admin/uploads', () => {
     expect(response.status).toBe(415);
   });
 
-  it('rejects files over 5 MiB and unknown kinds', async () => {
+  it('rejects PNG even with a valid signature and an image/png type', async () => {
     const cookie = await adminCookie();
-    const big = new Uint8Array(5 * 1024 * 1024 + 1);
-    big.set(PNG);
-    expect((await upload({ request: uploadRequest(cookie, big), env } as never)).status).toBe(413);
-    expect((await upload({ request: uploadRequest(cookie, PNG, 'orders'), env } as never)).status).toBe(400);
-    expect((await upload({ request: uploadRequest(cookie, PNG, null), env } as never)).status).toBe(400);
+    const before = (await env.IMAGES.list()).objects.length;
+    const response = await upload({ request: uploadRequest(cookie, PNG, 'products', 'x.png', 'image/png'), env } as never);
+    expect(response.status).toBe(415);
+    expect((await env.IMAGES.list()).objects).toHaveLength(before);
   });
 
-  it('stores a valid image in R2 under a generated key', async () => {
+  it('rejects files over 1 MiB with 413 and accepts exactly 1 MiB', async () => {
     const cookie = await adminCookie();
-    const response = await upload({ request: uploadRequest(cookie, PNG, 'kits', 'evil.exe'), env } as never);
+    const tooBig = await upload({ request: uploadRequest(cookie, padded(JPEG, MAX_IMAGE_BYTES + 1)), env } as never);
+    expect(tooBig.status).toBe(413);
+    const exact = await upload({ request: uploadRequest(cookie, padded(JPEG, MAX_IMAGE_BYTES)), env } as never);
+    expect(exact.status).toBe(201);
+  });
+
+  it('keeps kind validation', async () => {
+    const cookie = await adminCookie();
+    expect((await upload({ request: uploadRequest(cookie, JPEG, 'orders'), env } as never)).status).toBe(400);
+    expect((await upload({ request: uploadRequest(cookie, JPEG, null), env } as never)).status).toBe(400);
+  });
+
+  it('stores a JPEG in R2 under a generated .jpg key', async () => {
+    const cookie = await adminCookie();
+    const response = await upload({ request: uploadRequest(cookie, JPEG, 'kits', 'evil.exe', 'application/octet-stream'), env } as never);
     expect(response.status).toBe(201);
     const { key, url } = await response.json() as { key: string; url: string };
-    expect(key).toMatch(/^kits\/[0-9a-f-]{36}\.png$/);
+    expect(key).toMatch(/^kits\/[0-9a-f-]{36}\.jpg$/);
     expect(url).toBe(`/api/images/${key}`);
     const stored = await env.IMAGES.get(key);
-    expect(stored?.httpMetadata?.contentType).toBe('image/png');
-    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(new Uint8Array(PNG));
+    expect(stored?.httpMetadata?.contentType).toBe('image/jpeg');
+    expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(new Uint8Array(JPEG));
+  });
+
+  it('stores a WebP in R2 under a generated .webp key', async () => {
+    const cookie = await adminCookie();
+    const response = await upload({ request: uploadRequest(cookie, WEBP, 'products', 'x.webp', 'image/webp'), env } as never);
+    expect(response.status).toBe(201);
+    const { key } = await response.json() as { key: string };
+    expect(key).toMatch(/^products\/[0-9a-f-]{36}\.webp$/);
+    expect((await env.IMAGES.get(key))?.httpMetadata?.contentType).toBe('image/webp');
   });
 });
 
@@ -206,7 +237,7 @@ describe('admin products', () => {
 
   it('rejects malformed product input and image keys', async () => {
     const cookie = await adminCookie();
-    for (const body of [{ ...productBody, name: ' ' }, { ...productBody, price: -1 }, { ...productBody, imageKey: '../secret.png' }, { ...productBody, variants: [] }]) {
+    for (const body of [{ ...productBody, name: ' ' }, { ...productBody, price: -1 }, { ...productBody, imageKey: '../secret.png' }, { ...productBody, imageKey: 'products/a.png' }, { ...productBody, variants: [{ label: 'Coco', stock: 1, imageKey: 'products/v.png' }] }, { ...productBody, variants: [] }]) {
       expect((await createProduct({ request: json('POST', '/api/admin/products', cookie, body), env } as never)).status).toBe(400);
     }
   });
@@ -277,6 +308,20 @@ describe('admin products', () => {
     expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM variants`).first<{ n: number }>())?.n).toBe(0);
     expect((await env.DB.prepare(`SELECT key FROM r2_cleanup_queue ORDER BY key`).all()).results).toEqual([{ key: 'products/a.webp' }, { key: 'products/b.webp' }]);
     expect((await deleteProduct({ request: json('DELETE', '/api/admin/products/p1', cookie), env, params: { id: 'p1' } } as never)).status).toBe(404);
+  });
+});
+
+describe('optional image keys', () => {
+  it('accepts jpg, jpeg and webp keys, stores variant keys and allows variants without photos', async () => {
+    const cookie = await adminCookie();
+    const body = { name: 'Crema', price: 1500, active: true, imageKey: 'products/a.jpeg', variants: [{ label: 'Coco', stock: 1, imageKey: 'products/b.jpg' }, { label: 'Menta', stock: 1 }] };
+    const response = await createProduct({ request: json('POST', '/api/admin/products', cookie, body), env } as never);
+    expect(response.status).toBe(201);
+    expect((await env.DB.prepare(`SELECT label, image_key FROM variants ORDER BY label`).all()).results).toEqual([{ label: 'Coco', image_key: 'products/b.jpg' }, { label: 'Menta', image_key: null }]);
+    const noPhotos = await createProduct({ request: json('POST', '/api/admin/products', cookie, { name: 'Sin foto', price: 10, variants: [{ label: 'Unica', stock: 0 }] }), env } as never);
+    expect(noPhotos.status).toBe(201);
+    const webp = await createKit({ request: json('POST', '/api/admin/kits', cookie, { name: 'K', size: 'Mini', price: 1, imageKey: 'kits/a.webp', items: [{ productId: (await (await env.DB.prepare(`SELECT id FROM products LIMIT 1`).first<{ id: string }>())!.id), quantity: 1 }] }), env } as never);
+    expect(webp.status).toBe(201);
   });
 });
 

@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { availabilityLabel, availableStock, formatARS, productAvailable } from '../../domain';
-import type { Product } from '../../domain';
+import type { Product, Variant } from '../../domain';
 import { PlusIcon } from './icons';
 import { Stepper } from './Stepper';
 
@@ -12,8 +12,10 @@ interface Props {
   onChange: (productId: string, quantity: number, variantId?: string) => void;
 }
 
-function photoOf(product: Product): string | null {
-  return product.photo?.trim() || product.variants.find((v) => v.photo?.trim())?.photo?.trim() || null;
+/** Selected variant photo first, then the product photo, then the first available variant photo. */
+function photoOf(product: Product, selected?: Variant): string | null {
+  const firstAvailable = product.variants.find((v) => availableStock(v) > 0 && v.photo?.trim());
+  return selected?.photo?.trim() || product.photo?.trim() || firstAvailable?.photo?.trim() || null;
 }
 
 /** Branded stand-in for products without a photo: AmiKit yellow gift box on soft mist ground. */
@@ -47,13 +49,13 @@ export const ProductCard = memo(function ProductCard({ product, quantity, select
   const soldOut = total === 0;
   const price = product.price;
   const available = product.variants.filter((v) => availableStock(v) > 0);
-  const photo = photoOf(product);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [missing, setMissing] = useState(false);
   const chosenId = selectedVariantId ?? picked;
   const chosen = available.find((v) => v.id === chosenId);
   // With a variant chosen the limit is that variant's stock; lines without one use the product total.
   const max = chosen ? availableStock(chosen) : total;
+  const photo = photoOf(product, chosen);
 
   // Keep keyboard focus on the control that replaces the one just pressed.
   const plusRef = useRef<HTMLButtonElement>(null);
@@ -84,12 +86,7 @@ export const ProductCard = memo(function ProductCard({ product, quantity, select
     <li className="product" data-sold-out={soldOut ? 'true' : undefined}>
       <div className="product-photo">
         {photo ? (
-          <picture>
-            {photo.endsWith('.jpg') && (
-              <source srcSet={photo.replace(/\.jpg$/, '.webp')} type="image/webp" />
-            )}
-            <img src={photo} alt="" width="240" height="240" loading="lazy" decoding="async" />
-          </picture>
+          <img src={photo} alt="" width="240" height="240" loading="lazy" decoding="async" />
         ) : (
           <PhotoPlaceholder />
         )}

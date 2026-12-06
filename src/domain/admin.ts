@@ -487,11 +487,15 @@ export interface KitFormValues {
   active: boolean;
   season: string;
   description: string;
+  /** Optional kit image URL (`/api/images/<key>`). */
+  photo?: string;
   items: KitItemFormValues[];
 }
 
 export function validateKitForm(values: KitFormValues, products: Product[]): CatalogValidation {
   const errors: CatalogErrors = {};
+  const photoError = validatePhotoRef(values.photo ?? '');
+  if (photoError) errors.photo = photoError;
   if (!values.name.trim()) errors.name = 'Poné un nombre para el kit.';
   if (!KIT_SIZES.includes(values.size)) errors.size = 'Elegí un tamaño: Mini, Medio o Premium.';
   if (!(parseWhole(values.price) >= 1)) errors.price = 'Ingresá un precio en pesos, mayor a cero y sin decimales.';
@@ -523,6 +527,7 @@ export function buildKit(
     active: values.active,
     season: values.season.trim() || undefined,
     description: values.description.trim() || undefined,
+    photo: values.photo === undefined ? existing?.photo : values.photo.trim() || undefined,
   };
   const items = values.items.map((item) => ({
     kitId: id,
@@ -553,7 +558,7 @@ export function productToForm(product: Product): ProductFormValues {
 }
 
 export function emptyKitForm(): KitFormValues {
-  return { name: '', size: 'Mini', price: '', active: true, season: '', description: '', items: [] };
+  return { name: '', size: 'Mini', price: '', active: true, season: '', description: '', photo: '', items: [] };
 }
 
 export function kitToForm(kit: KitTemplate, recipe: KitTemplateItem[]): KitFormValues {
@@ -564,6 +569,7 @@ export function kitToForm(kit: KitTemplate, recipe: KitTemplateItem[]): KitFormV
     active: kit.active,
     season: kit.season ?? '',
     description: kit.description ?? '',
+    ...(kit.photo ? { photo: kit.photo } : {}),
     items: recipe
       .filter((r) => r.kitId === kit.id)
       .map((r) => ({ productId: r.productId, quantity: String(r.quantity) })),
