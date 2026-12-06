@@ -122,9 +122,16 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
         <input className="ad-input" {...fieldProps(errors, 'name')} value={values.name} autoComplete="off" onChange={(e) => set('name', e.target.value)} />
         <FieldError errors={errors} k="name" />
       </div>
-      <div className="ad-field">
-        <label htmlFor="f-description">Descripción (opcional)</label>
-        <textarea className="ad-textarea" id="f-description" value={values.description} onChange={(e) => set('description', e.target.value)} />
+      <div className="ad-form-row" data-cols="2">
+        <div className="ad-field">
+          <label htmlFor="f-price">Precio ($)</label>
+          <input className="ad-input num" {...fieldProps(errors, 'price')} inputMode="numeric" value={values.price} autoComplete="off" onChange={(e) => set('price', e.target.value)} />
+          <FieldError errors={errors} k="price" />
+        </div>
+        <div className="ad-field">
+          <label htmlFor="f-description">Descripción (opcional)</label>
+          <textarea className="ad-textarea" id="f-description" value={values.description} onChange={(e) => set('description', e.target.value)} />
+        </div>
       </div>
 
       <div className="photo-field">
@@ -180,11 +187,6 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
                 <input className="ad-input" {...fieldProps(errors, `variants.${i}.label`)} value={variant.label} autoComplete="off" onChange={(e) => setVariant(i, { label: e.target.value })} />
                 <FieldError errors={errors} k={`variants.${i}.label`} />
               </div>
-              <div className="ad-field">
-                <label htmlFor={fieldId(`variants.${i}.price`)}>Precio ($)</label>
-                <input className="ad-input num" {...fieldProps(errors, `variants.${i}.price`)} inputMode="numeric" value={variant.price} autoComplete="off" onChange={(e) => setVariant(i, { price: e.target.value })} />
-                <FieldError errors={errors} k={`variants.${i}.price`} />
-              </div>
               {variant.id ? (
                 <div className="ad-field">
                   <span className="ad-legend">Stock</span>
@@ -209,7 +211,7 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
           </fieldset>
         ))}
         <div>
-          <button type="button" className="ad-btn" onClick={() => setValues((v) => ({ ...v, variants: [...v.variants, { label: '', price: v.variants.at(-1)?.price ?? '', stock: '0', photo: '' }] }))}>
+          <button type="button" className="ad-btn" onClick={() => setValues((v) => ({ ...v, variants: [...v.variants, { label: '', stock: '0', photo: '' }] }))}>
             <PlusIcon /> Agregar variante
           </button>
         </div>

@@ -1,20 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { customKitTotal, formatARS, productPrice } from './pricing';
-import { product, variant } from './fixtures';
+import type { Product } from './types';
 
-const cream = product('cream', [variant('c1', 'cream', 5, 0, 4500)]);
-const balm = product('balm', [
-  variant('b1', 'balm', 5, 0, 3000),
-  variant('b2', 'balm', 5, 0, 3500),
-]);
+const cream: Product = {
+  id: 'cream',
+  name: 'Crema',
+  price: 4500,
+  active: true,
+  variants: [{ id: 'c1', productId: 'cream', label: 'Coco', stock: 5, reserved: 0 }],
+};
+const balm: Product = {
+  id: 'balm',
+  name: 'Bálsamo',
+  price: 3000,
+  active: true,
+  variants: [
+    { id: 'b1', productId: 'balm', label: 'Menta', stock: 5, reserved: 0 },
+    { id: 'b2', productId: 'balm', label: 'Coco', stock: 5, reserved: 0 },
+  ],
+};
 
 describe('productPrice', () => {
-  it('uses the lowest variant price', () => {
+  it('returns the single product price', () => {
     expect(productPrice(balm)).toBe(3000);
-  });
-
-  it('throws for a product without variants', () => {
-    expect(() => productPrice(product('empty', []))).toThrow();
   });
 });
 

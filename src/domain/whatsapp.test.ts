@@ -21,6 +21,7 @@ const kitOrder: Order = {
   ],
   total: 15000,
   createdAt: '2026-11-30T12:00:00.000Z',
+  expiresAt: '2026-12-01T12:00:00.000Z',
 };
 
 describe('buildWhatsAppMessage', () => {

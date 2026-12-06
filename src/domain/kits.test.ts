@@ -14,7 +14,7 @@ function kit(partial: Partial<KitTemplate> & { id: string }): KitTemplate {
 }
 
 function product(id: string, name: string): Product {
-  return { id, name, active: true, variants: [] };
+  return { id, name, price: 0, active: true, variants: [] };
 }
 
 describe('sortKitsBySize', () => {

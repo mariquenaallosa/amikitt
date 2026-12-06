@@ -289,10 +289,15 @@ function suggestDraft(items: OrderItem[], products: Product[]): Draft {
   return draft;
 }
 
-function toAssignments(row: Record<string, string> | undefined): VariantAssignment[] {
+function toAssignments(row: Record<string, string> | undefined, product: Product): VariantAssignment[] {
   return Object.entries(row ?? {})
-    .map(([variantId, text]) => ({ variantId, quantity: text.trim() === '' ? 0 : parseWhole(text) }))
-    .filter((a) => a.quantity !== 0);
+    .map(([variantId, text]) => ({
+      variantId,
+      variantLabel: product.variants.find((variant) => variant.id === variantId)?.label ?? variantId,
+      quantity: text.trim() === '' ? 0 : parseWhole(text),
+      selectedBy: 'admin' as const,
+    }))
+    .filter((assignment) => assignment.quantity !== 0);
 }
 
 function AssignmentStep({ order, products, busy, onBack, onSubmit, onInvalid }: StepProps) {
@@ -310,7 +315,7 @@ function AssignmentStep({ order, products, busy, onBack, onSubmit, onInvalid }: 
         problems.push(`${item.productName}: el producto ya no está en el catálogo.`);
         continue;
       }
-      const list = toAssignments(draft[item.productId]);
+      const list = toAssignments(draft[item.productId], product);
       result[item.productId] = list;
       for (const issue of validateAssignment(item.quantity, product, list)) {
         problems.push(describeAssignmentIssue(issue, product));
@@ -343,7 +348,7 @@ function AssignmentStep({ order, products, busy, onBack, onSubmit, onInvalid }: 
           );
         }
         const available = product.variants.filter((v) => availableStock(v) > 0);
-        const list = toAssignments(draft[item.productId]);
+        const list = toAssignments(draft[item.productId], product);
         const issues = validateAssignment(item.quantity, product, list);
         const assigned = list.reduce((sum, a) => sum + (Number.isFinite(a.quantity) ? a.quantity : 0), 0);
         const ok = issues.length === 0;

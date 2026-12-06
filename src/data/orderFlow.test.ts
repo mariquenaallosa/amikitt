@@ -20,8 +20,8 @@ class MemoryStorage implements StorageLike {
 
 const seed: Seed = {
   products: [
-    product('balm', [variant('balm-a', 'balm', 5, 1, 3000), variant('balm-b', 'balm', 2, 0, 3000)], 'Bálsamo'),
-    product('cream', [variant('cream-a', 'cream', 3, 0, 5000)], 'Crema'),
+    product('balm', [variant('balm-a', 'balm', 5, 1), variant('balm-b', 'balm', 2)], 'Bálsamo', 3000),
+    product('cream', [variant('cream-a', 'cream', 3)], 'Crema', 5000),
   ],
   kits: [
     { id: 'mini', name: 'Mini', size: 'Mini', price: 7000, active: true },

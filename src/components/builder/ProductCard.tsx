@@ -43,9 +43,7 @@ function PhotoPlaceholder() {
 export const ProductCard = memo(function ProductCard({ product, quantity, onChange }: Props) {
   const max = productAvailable(product);
   const soldOut = max === 0;
-  const prices = product.variants.map((v) => v.price);
-  const lowest = Math.min(...prices);
-  const varies = Math.max(...prices) !== lowest;
+  const price = product.price;
   const inStockLabels = product.variants.filter((v) => availableStock(v) > 0).map((v) => v.label);
   const photo = photoOf(product);
 
@@ -88,8 +86,7 @@ export const ProductCard = memo(function ProductCard({ product, quantity, onChan
 
         <p className="product-meta">
           <span className="product-price num">
-            {varies && <span className="product-from">Desde </span>}
-            {formatARS(lowest)}
+            {formatARS(price)}
           </span>
           <span className="product-stock" data-state={soldOut ? 'out' : 'in'}>
             <span className="product-stock-dot" aria-hidden="true" />

@@ -52,6 +52,33 @@ export interface OrderMeta {
   now: string;
 }
 
+export function allocateVariants(product: Product, quantity: number, variantId?: string): VariantAssignment[] | null {
+  if (variantId) {
+    const variant = product.variants.find((candidate) => candidate.id === variantId);
+    if (!variant || availableStock(variant) < quantity) return null;
+    return [{ variantId: variant.id, variantLabel: variant.label, quantity, selectedBy: 'customer' }];
+  }
+
+  const available = product.variants
+    .map((variant) => ({ variant, count: availableStock(variant) }))
+    .filter((entry) => entry.count > 0)
+    .sort((a, b) => b.count - a.count || a.variant.label.localeCompare(b.variant.label));
+  let remaining = quantity;
+  const assignments: VariantAssignment[] = [];
+  for (const entry of available) {
+    if (remaining === 0) break;
+    const quantity = Math.min(remaining, entry.count);
+    assignments.push({
+      variantId: entry.variant.id,
+      variantLabel: entry.variant.label,
+      quantity,
+      selectedBy: 'system',
+    });
+    remaining -= quantity;
+  }
+  return remaining === 0 ? assignments : null;
+}
+
 function baseOrder(input: CustomerInput, meta: OrderMeta): Omit<Order, 'kind' | 'items' | 'total'> {
   if (input.fulfillment === 'delivery' && !input.address?.trim()) {
     throw new Error('An address is required for delivery');
@@ -66,6 +93,7 @@ function baseOrder(input: CustomerInput, meta: OrderMeta): Omit<Order, 'kind' | 
     dedication: input.dedication?.trim() || undefined,
     paymentMethod: input.paymentMethod,
     createdAt: meta.now,
+    expiresAt: new Date(new Date(meta.now).getTime() + 24 * 60 * 60 * 1000).toISOString(),
   };
 }
 

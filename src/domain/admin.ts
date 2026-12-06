@@ -22,7 +22,7 @@ import type {
 
 /* ------------------------------------------------------------------ orders */
 
-export const ORDER_STATUSES: OrderStatus[] = ['Pending', 'Confirmed', 'Assembled', 'Delivered', 'Cancelled'];
+export const ORDER_STATUSES: OrderStatus[] = ['Pending', 'Confirmed', 'Assembled', 'Delivered', 'Cancelled', 'Expired'];
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   Pending: 'Pendiente',
@@ -30,6 +30,7 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   Assembled: 'Armado',
   Delivered: 'Entregado',
   Cancelled: 'Cancelado',
+  Expired: 'Vencido',
 };
 
 export interface OrderFilter {
@@ -54,7 +55,7 @@ export function sortOrders(orders: Order[]): Order[] {
 }
 
 export function countByStatus(orders: Order[]): Record<OrderStatus, number> {
-  const counts: Record<OrderStatus, number> = { Pending: 0, Confirmed: 0, Assembled: 0, Delivered: 0, Cancelled: 0 };
+  const counts: Record<OrderStatus, number> = { Pending: 0, Confirmed: 0, Assembled: 0, Delivered: 0, Cancelled: 0, Expired: 0 };
   for (const order of orders) counts[order.status] += 1;
   return counts;
 }
@@ -122,7 +123,7 @@ export function suggestAssignments(quantity: number, product: Product): Assignme
     .filter((entry) => entry.available > 0);
 
   const single = withStock.find((entry) => entry.available >= quantity);
-  if (single) return { assignments: [{ variantId: single.variant.id, quantity }], shortfall: 0 };
+  if (single) return { assignments: [{ variantId: single.variant.id, variantLabel: single.variant.label, quantity, selectedBy: 'admin' }], shortfall: 0 };
 
   const assignments: VariantAssignment[] = [];
   let remaining = quantity;
@@ -130,7 +131,7 @@ export function suggestAssignments(quantity: number, product: Product): Assignme
   for (const entry of byAvailability) {
     if (remaining <= 0) break;
     const take = Math.min(entry.available, remaining);
-    assignments.push({ variantId: entry.variant.id, quantity: take });
+    assignments.push({ variantId: entry.variant.id, variantLabel: entry.variant.label, quantity: take, selectedBy: 'admin' });
     remaining -= take;
   }
   return { assignments, shortfall: remaining };
@@ -393,13 +394,13 @@ export interface VariantFormValues {
   /** Present for variants that already exist. Their stock is changed from Stock, not here. */
   id?: string;
   label: string;
-  price: string;
   stock: string;
   photo: string;
 }
 
 export interface ProductFormValues {
   name: string;
+  price: string;
   description: string;
   active: boolean;
   photo: string;
@@ -409,6 +410,7 @@ export interface ProductFormValues {
 export function validateProductForm(values: ProductFormValues): CatalogValidation {
   const errors: CatalogErrors = {};
   if (!values.name.trim()) errors.name = 'Poné un nombre para el producto.';
+  if (!(parseWhole(values.price) >= 1)) errors.price = 'Ingresá un precio en pesos, mayor a cero y sin decimales.';
   const photoError = validatePhotoRef(values.photo);
   if (photoError) errors.photo = photoError;
   if (values.variants.length === 0) errors.variants = 'Agregá al menos una variante.';
@@ -419,9 +421,6 @@ export function validateProductForm(values: ProductFormValues): CatalogValidatio
     if (!label) errors[`variants.${i}.label`] = 'Poné el nombre de la variante (por ejemplo, Coco).';
     else if (seen.has(label)) errors[`variants.${i}.label`] = 'Esa variante ya está en la lista.';
     seen.add(label);
-
-    const price = parseWhole(variant.price);
-    if (!(price >= 1)) errors[`variants.${i}.price`] = 'Ingresá un precio en pesos, mayor a cero y sin decimales.';
 
     if (!variant.id && Number.isNaN(parseWhole(variant.stock))) {
       errors[`variants.${i}.stock`] = 'Ingresá el stock inicial como número entero (puede ser 0).';
@@ -453,18 +452,19 @@ export function buildProduct(values: ProductFormValues, existing: Product | unde
   const variants: Variant[] = values.variants.map((form) => {
     const old = form.id ? previous.get(form.id) : undefined;
     const photo = form.photo.trim() || undefined;
-    if (old) return { ...old, label: form.label.trim(), price: parseWhole(form.price), photo };
+    if (old) return { ...old, label: form.label.trim(), photo };
     const id = uniqueId(`${productId}-${slugify(form.label)}`, taken);
     taken.add(id);
     const stock = parseWhole(form.stock);
     if (stock > 0) loaded.push({ variantId: id, quantity: stock });
-    return { id, productId, label: form.label.trim(), photo, stock, reserved: 0, price: parseWhole(form.price) };
+    return { id, productId, label: form.label.trim(), photo, stock, reserved: 0 };
   });
 
   const product: Product = {
     ...(existing ?? { id: productId }),
     id: productId,
     name: values.name.trim(),
+    price: parseWhole(values.price),
     description: values.description.trim() || undefined,
     active: values.active,
     photo: values.photo.trim() || undefined,
@@ -533,19 +533,19 @@ export function buildKit(
 }
 
 export function emptyProductForm(): ProductFormValues {
-  return { name: '', description: '', active: true, photo: '', variants: [{ label: '', price: '', stock: '0', photo: '' }] };
+  return { name: '', description: '', price: '', active: true, photo: '', variants: [{ label: '', stock: '0', photo: '' }] };
 }
 
 export function productToForm(product: Product): ProductFormValues {
   return {
     name: product.name,
+    price: String(product.price),
     description: product.description ?? '',
     active: product.active,
     photo: product.photo ?? '',
     variants: product.variants.map((v) => ({
       id: v.id,
       label: v.label,
-      price: String(v.price),
       stock: String(v.stock),
       photo: v.photo ?? '',
     })),

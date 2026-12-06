@@ -4,8 +4,8 @@ import { createKitOrder } from '../../domain';
 import { kit, recipe, product, variant } from '../../domain/fixtures';
 
 const products = [
-  { ...product('balm', [variant('b1', 'balm', 5, 0, 3000)], 'Bálsamo'), example: true },
-  product('mouthwash', [variant('m1', 'mouthwash', 5, 0, 2000)], 'Enjuague'),
+  { ...product('balm', [variant('b1', 'balm', 5)], 'Bálsamo', 3000), example: true },
+  product('mouthwash', [variant('m1', 'mouthwash', 5)], 'Enjuague', 2000),
 ];
 
 describe('order summary model', () => {

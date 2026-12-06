@@ -9,7 +9,7 @@ import {
 } from './adminActions';
 import { LocalStorageRepository, type Seed, type StorageLike } from './repository';
 import { product, variant } from '../domain/fixtures';
-import type { Order } from '../domain';
+import type { Order, VariantAssignment } from '../domain';
 
 class MemoryStorage implements StorageLike {
   data = new Map<string, string>();
@@ -28,8 +28,8 @@ const NOW = '2026-11-30T12:00:00.000Z';
 
 const seed: Seed = {
   products: [
-    product('balm', [variant('balm-a', 'balm', 5, 0, 3000), variant('balm-b', 'balm', 2, 0, 3000)], 'Bálsamo'),
-    product('cream', [variant('cream-a', 'cream', 1, 0, 5000)], 'Crema'),
+    product('balm', [variant('balm-a', 'balm', 5), variant('balm-b', 'balm', 2)], 'Bálsamo', 3000),
+    product('cream', [variant('cream-a', 'cream', 1)], 'Crema', 5000),
   ],
   kits: [{ id: 'mini', name: 'Mini', size: 'Mini', price: 7000, active: true }],
   kitItems: [{ kitId: 'mini', productId: 'balm', quantity: 1 }],
@@ -49,6 +49,7 @@ const pending: Order = {
   ],
   total: 0,
   createdAt: '2026-11-30T10:00:00.000Z',
+  expiresAt: '2026-12-01T10:00:00.000Z',
 };
 
 async function setup() {
@@ -57,12 +58,12 @@ async function setup() {
   return repo;
 }
 
-const goodAssignments = {
+const goodAssignments: Record<string, VariantAssignment[]> = {
   balm: [
-    { variantId: 'balm-a', quantity: 2 },
-    { variantId: 'balm-b', quantity: 1 },
+    { variantId: 'balm-a', variantLabel: 'balm-a', quantity: 2, selectedBy: 'admin' },
+    { variantId: 'balm-b', variantLabel: 'balm-b', quantity: 1, selectedBy: 'admin' },
   ],
-  cream: [{ variantId: 'cream-a', quantity: 1 }],
+  cream: [{ variantId: 'cream-a', variantLabel: 'cream-a', quantity: 1, selectedBy: 'admin' }],
 };
 
 describe('order actions', () => {
@@ -82,7 +83,7 @@ describe('order actions', () => {
     const result = await confirmOrderAction(
       repo,
       'o1',
-      { ...goodAssignments, balm: [{ variantId: 'balm-b', quantity: 3 }] },
+      { ...goodAssignments, balm: [{ variantId: 'balm-b', variantLabel: 'balm-b', quantity: 3, selectedBy: 'admin' }] },
       NOW,
     );
     expect(result.ok).toBe(false);
@@ -150,9 +151,10 @@ describe('catalog actions', () => {
   const form = {
     name: 'Jabón de avena',
     description: '',
+    price: '3500',
     active: true,
     photo: '',
-    variants: [{ label: 'Avena', price: '3500', stock: '6', photo: '' }],
+    variants: [{ label: 'Avena', stock: '6', photo: '' }],
   };
 
   it('creates a product and records the initial load', async () => {
@@ -179,14 +181,15 @@ describe('catalog actions', () => {
     const repo = await setup();
     const result = await saveProductAction(
       repo,
-      { name: 'Bálsamo 2', description: '', active: false, photo: '', variants: [{ id: 'balm-a', label: 'A', price: '3100', stock: '', photo: '' }] },
+      { name: 'Bálsamo 2', description: '', price: '3100', active: false, photo: '', variants: [{ id: 'balm-a', label: 'A', stock: '', photo: '' }] },
       'balm',
       NOW,
     );
     expect(result.ok).toBe(true);
     const balm = await repo.getProduct('balm');
     expect(balm).toMatchObject({ name: 'Bálsamo 2', active: false });
-    expect(balm?.variants[0]).toMatchObject({ price: 3100, stock: 5 });
+    expect(balm).toMatchObject({ price: 3100 });
+    expect(balm?.variants[0]).toMatchObject({ stock: 5 });
   });
 
   it('saves a kit with its recipe, replacing the old recipe on edit', async () => {

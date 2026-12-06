@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceOrder,
+  allocateVariants,
   cancelOrder,
   confirmOrder,
   createCustomOrder,
@@ -22,10 +23,10 @@ const customer = {
 function catalog(): Product[] {
   return [
     product('balm', [
-      variant('balm-coco', 'balm', 2, 0, 3000),
-      variant('balm-aloe', 'balm', 1, 0, 3000),
-    ]),
-    product('mouthwash', [variant('mw-mint', 'mouthwash', 4, 0, 2000)]),
+      variant('balm-coco', 'balm', 2),
+      variant('balm-aloe', 'balm', 1),
+    ], 'balm', 3000),
+    product('mouthwash', [variant('mw-mint', 'mouthwash', 4)], 'mouthwash', 2000),
   ];
 }
 
@@ -34,9 +35,25 @@ function pendingKitOrder(): Order {
 }
 
 const goodAssignments = {
-  balm: [{ variantId: 'balm-coco', quantity: 1 }],
-  mouthwash: [{ variantId: 'mw-mint', quantity: 2 }],
+  balm: [{ variantId: 'balm-coco', variantLabel: 'balm-coco', quantity: 1, selectedBy: 'admin' as const }],
+  mouthwash: [{ variantId: 'mw-mint', variantLabel: 'mw-mint', quantity: 2, selectedBy: 'admin' as const }],
 };
+
+describe('allocateVariants', () => {
+  it('allocates only available variants and reports an incomplete allocation', () => {
+    const product: Product = {
+      id: 'p1', name: 'Crema', price: 1000, active: true,
+      variants: [
+        { id: 'v1', productId: 'p1', label: 'Coco', stock: 1, reserved: 1 },
+        { id: 'v2', productId: 'p1', label: 'Vainilla', stock: 2, reserved: 0 },
+      ],
+    };
+    expect(allocateVariants(product, 2)).toEqual([{ variantId: 'v2', variantLabel: 'Vainilla', quantity: 2, selectedBy: 'system' }]);
+    expect(allocateVariants(product, 3)).toBeNull();
+    expect(allocateVariants(product, 1, 'v2')).toEqual([{ variantId: 'v2', variantLabel: 'Vainilla', quantity: 1, selectedBy: 'customer' }]);
+    expect(allocateVariants(product, 1, 'v1')).toBeNull();
+  });
+});
 
 function stockOf(products: Product[], variantId: string) {
   const v = products.flatMap((p) => p.variants).find((x) => x.id === variantId)!;
@@ -100,7 +117,7 @@ describe('confirmOrder', () => {
     if (!result.ok) return;
     expect(result.order.status).toBe('Confirmed');
     expect(result.order.confirmedAt).toBe(NOW);
-    expect(result.order.items[1].assignments).toEqual([{ variantId: 'mw-mint', quantity: 2 }]);
+    expect(result.order.items[1].assignments).toEqual([{ variantId: 'mw-mint', variantLabel: 'mw-mint', quantity: 2, selectedBy: 'admin' }]);
     expect(stockOf(result.products, 'balm-coco')).toEqual({ stock: 2, reserved: 1, available: 1 });
     expect(stockOf(result.products, 'mw-mint')).toEqual({ stock: 4, reserved: 2, available: 2 });
     expect(result.movements).toHaveLength(2);
@@ -117,9 +134,9 @@ describe('confirmOrder', () => {
     if (!result.ok) throw new Error('expected ok');
     const repriced = result.products.map((p) => ({
       ...p,
-      variants: p.variants.map((v) => ({ ...v, price: 99999 })),
+      price: 99999,
     }));
-    expect(repriced[0].variants[0].price).toBe(99999);
+    expect(repriced[0].price).toBe(99999);
     expect(result.order.items.map((i) => i.unitPrice)).toEqual([3000, 2000]);
     expect(result.order.total).toBe(15000);
   });
@@ -141,7 +158,7 @@ describe('confirmOrder', () => {
     const result = confirmOrder(
       pendingKitOrder(),
       catalog(),
-      { ...goodAssignments, mouthwash: [{ variantId: 'mw-mint', quantity: 1 }] },
+      { ...goodAssignments, mouthwash: [{ variantId: 'mw-mint', variantLabel: 'mw-mint', quantity: 1, selectedBy: 'admin' }] },
       NOW,
     );
     expect(result).toMatchObject({ ok: false, error: 'missing_assignment' });
@@ -151,7 +168,7 @@ describe('confirmOrder', () => {
     const result = confirmOrder(
       pendingKitOrder(),
       catalog(),
-      { ...goodAssignments, balm: [{ variantId: 'mw-mint', quantity: 1 }] },
+      { ...goodAssignments, balm: [{ variantId: 'mw-mint', variantLabel: 'mw-mint', quantity: 1, selectedBy: 'admin' }] },
       NOW,
     );
     expect(result).toMatchObject({ ok: false, error: 'unknown_variant' });
@@ -172,8 +189,8 @@ describe('confirmOrder', () => {
       catalog(),
       {
         balm: [
-          { variantId: 'balm-aloe', quantity: 2 }, // only 1 aloe on the shelf
-          { variantId: 'balm-coco', quantity: 1 },
+          { variantId: 'balm-aloe', variantLabel: 'balm-aloe', quantity: 2, selectedBy: 'admin' }, // only 1 aloe on the shelf
+          { variantId: 'balm-coco', variantLabel: 'balm-coco', quantity: 1, selectedBy: 'admin' },
         ],
       },
       NOW,
@@ -188,8 +205,8 @@ describe('confirmOrder', () => {
       catalog(),
       {
         balm: [
-          { variantId: 'balm-aloe', quantity: 1 },
-          { variantId: 'balm-coco', quantity: 2 },
+          { variantId: 'balm-aloe', variantLabel: 'balm-aloe', quantity: 1, selectedBy: 'admin' },
+          { variantId: 'balm-coco', variantLabel: 'balm-coco', quantity: 2, selectedBy: 'admin' },
         ],
       },
       NOW,

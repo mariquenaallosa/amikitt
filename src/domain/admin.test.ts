@@ -43,6 +43,7 @@ function order(id: string, status: Order['status'], over: Partial<Order> = {}): 
     items: [],
     total: 0,
     createdAt: '2026-11-30T10:00:00.000Z',
+    expiresAt: '2026-12-01T10:00:00.000Z',
     ...over,
   };
 }
@@ -79,7 +80,7 @@ describe('order filtering and sorting', () => {
   });
 
   it('counts orders per status, including empty ones', () => {
-    expect(countByStatus(orders)).toEqual({ Pending: 2, Confirmed: 1, Assembled: 0, Delivered: 0, Cancelled: 0 });
+    expect(countByStatus(orders)).toEqual({ Pending: 2, Confirmed: 1, Assembled: 0, Delivered: 0, Cancelled: 0, Expired: 0 });
   });
 
   it('flags only confirmed and assembled orders as reserved', () => {
@@ -115,15 +116,15 @@ describe('suggestAssignments', () => {
   it('uses one variant when it covers the whole quantity', () => {
     const [balm] = catalog();
     // balm-a has 4 available, balm-b 9, balm-c 2: first that covers 3 in listing order is balm-a.
-    expect(suggestAssignments(3, balm!)).toEqual({ assignments: [{ variantId: 'balm-a', quantity: 3 }], shortfall: 0 });
+    expect(suggestAssignments(3, balm!)).toEqual({ assignments: [{ variantId: 'balm-a', variantLabel: 'balm-a', quantity: 3, selectedBy: 'admin' }], shortfall: 0 });
   });
 
   it('splits across variants, biggest availability first, when none covers it', () => {
     const [balm] = catalog();
     const result = suggestAssignments(12, balm!);
     expect(result.assignments).toEqual([
-      { variantId: 'balm-b', quantity: 9 },
-      { variantId: 'balm-a', quantity: 3 },
+      { variantId: 'balm-b', variantLabel: 'balm-b', quantity: 9, selectedBy: 'admin' },
+      { variantId: 'balm-a', variantLabel: 'balm-a', quantity: 3, selectedBy: 'admin' },
     ]);
     expect(result.shortfall).toBe(0);
   });
@@ -150,21 +151,21 @@ describe('validateAssignment', () => {
         5,
         balm(),
         [
-          { variantId: 'balm-a', quantity: 3 },
-          { variantId: 'balm-b', quantity: 2 },
+          { variantId: 'balm-a', variantLabel: 'balm-a', quantity: 3, selectedBy: 'admin' },
+          { variantId: 'balm-b', variantLabel: 'balm-b', quantity: 2, selectedBy: 'admin' },
         ],
       ),
     ).toEqual([]);
   });
 
   it('reports a sum that does not match', () => {
-    expect(validateAssignment(5, balm(), [{ variantId: 'balm-a', quantity: 3 }])).toEqual([
+    expect(validateAssignment(5, balm(), [{ variantId: 'balm-a', variantLabel: 'balm-a', quantity: 3, selectedBy: 'admin' }])).toEqual([
       { kind: 'sum_mismatch', expected: 5, actual: 3 },
     ]);
   });
 
   it('reports a variant asked beyond its available stock', () => {
-    expect(validateAssignment(5, balm(), [{ variantId: 'balm-c', quantity: 5 }])).toContainEqual({
+    expect(validateAssignment(5, balm(), [{ variantId: 'balm-c', variantLabel: 'balm-c', quantity: 5, selectedBy: 'admin' }])).toContainEqual({
       kind: 'over_available',
       variantId: 'balm-c',
       available: 2,
@@ -174,8 +175,8 @@ describe('validateAssignment', () => {
 
   it('reports variants of another product and bad quantities', () => {
     const issues = validateAssignment(2, balm(), [
-      { variantId: 'cream-a', quantity: 1 },
-      { variantId: 'balm-a', quantity: 1.5 },
+      { variantId: 'cream-a', variantLabel: 'cream-a', quantity: 1, selectedBy: 'admin' },
+      { variantId: 'balm-a', variantLabel: 'balm-a', quantity: 1.5, selectedBy: 'admin' },
     ]);
     expect(issues).toContainEqual({ kind: 'unknown_variant', variantId: 'cream-a' });
     expect(issues).toContainEqual({ kind: 'invalid_quantity', variantId: 'balm-a' });
@@ -304,11 +305,12 @@ describe('product form', () => {
   const valid = {
     name: 'Jabón de avena',
     description: '',
+    price: '3500',
     active: true,
     photo: '',
     variants: [
-      { label: 'Avena', price: '3500', stock: '10', photo: '' },
-      { label: 'Miel', price: '3500', stock: '0', photo: '' },
+      { label: 'Avena', stock: '10', photo: '' },
+      { label: 'Miel', stock: '0', photo: '' },
     ],
   };
 
@@ -320,11 +322,12 @@ describe('product form', () => {
     const result = validateProductForm({
       ...valid,
       name: ' ',
+      price: '0',
       photo: 'foto.jpg',
       variants: [
-        { label: '', price: '0', stock: '-1', photo: '' },
-        { label: 'Ok', price: 'abc', stock: '1.5', photo: '' },
-        { label: 'ok', price: '100', stock: '1', photo: '' },
+        { label: '', stock: '-1', photo: '' },
+        { label: 'Ok', stock: '1.5', photo: '' },
+        { label: 'ok', stock: '1', photo: '' },
       ],
     });
     expect(result.ok).toBe(false);
@@ -332,11 +335,10 @@ describe('product form', () => {
     expect(Object.keys(result.errors).sort()).toEqual(
       [
         'name',
+        'price',
         'photo',
         'variants.0.label',
-        'variants.0.price',
         'variants.0.stock',
-        'variants.1.price',
         'variants.1.stock',
         'variants.2.label',
       ].sort(),
@@ -351,7 +353,7 @@ describe('product form', () => {
   it('does not validate stock of existing variants (it is edited from Stock)', () => {
     const result = validateProductForm({
       ...valid,
-      variants: [{ id: 'old', label: 'Avena', price: '3500', stock: 'x', photo: '' }],
+      variants: [{ id: 'old', label: 'Avena', stock: 'x', photo: '' }],
     });
     expect(result).toEqual({ ok: true });
   });
@@ -360,9 +362,10 @@ describe('product form', () => {
     const { product: built, loaded } = buildProduct(valid, undefined, new Set(['jabon-de-avena']));
     expect(built.id).toBe('jabon-de-avena-2');
     expect(built.example).toBeUndefined();
-    expect(built.variants.map((v) => [v.id, v.label, v.stock, v.reserved, v.price])).toEqual([
-      ['jabon-de-avena-2-avena', 'Avena', 10, 0, 3500],
-      ['jabon-de-avena-2-miel', 'Miel', 0, 0, 3500],
+    expect(built.price).toBe(3500);
+    expect(built.variants.map((v) => [v.id, v.label, v.stock, v.reserved])).toEqual([
+      ['jabon-de-avena-2-avena', 'Avena', 10, 0],
+      ['jabon-de-avena-2-miel', 'Miel', 0, 0],
     ]);
     expect(loaded).toEqual([{ variantId: 'jabon-de-avena-2-avena', quantity: 10 }]);
   });
@@ -373,11 +376,12 @@ describe('product form', () => {
       {
         name: 'Bálsamo nuevo',
         description: 'Suave',
+        price: '3200',
         active: false,
         photo: '/img/x.jpg',
         variants: [
-          { id: 'balm-a', label: 'Coco', price: '3200', stock: '999', photo: '' },
-          { label: 'Menta', price: '3200', stock: '4', photo: '' },
+          { id: 'balm-a', label: 'Coco', stock: '999', photo: '' },
+          { label: 'Menta', stock: '4', photo: '' },
         ],
       },
       existing,
@@ -385,7 +389,8 @@ describe('product form', () => {
     );
     expect(built.id).toBe('balm');
     expect(built.active).toBe(false);
-    expect(built.variants[0]).toMatchObject({ id: 'balm-a', label: 'Coco', price: 3200, stock: 5, reserved: 1 });
+    expect(built.price).toBe(3200);
+    expect(built.variants[0]).toMatchObject({ id: 'balm-a', label: 'Coco', stock: 5, reserved: 1 });
     expect(built.variants[1]).toMatchObject({ label: 'Menta', stock: 4, reserved: 0 });
     expect(loaded).toHaveLength(1);
   });
@@ -459,16 +464,17 @@ describe('form value helpers', () => {
     expect(emptyProductForm()).toEqual({
       name: '',
       description: '',
+      price: '',
       active: true,
       photo: '',
-      variants: [{ label: '', price: '', stock: '0', photo: '' }],
+      variants: [{ label: '', stock: '0', photo: '' }],
     });
   });
 
   it('turns a product into form values, keeping variant ids', () => {
     const form = productToForm({ ...catalog()[0]!, description: 'Suave', photo: '/img/b.jpg' });
-    expect(form).toMatchObject({ name: 'Bálsamo', description: 'Suave', photo: '/img/b.jpg', active: true });
-    expect(form.variants[0]).toEqual({ id: 'balm-a', label: 'balm-a', price: '5000', stock: '5', photo: '' });
+    expect(form).toMatchObject({ name: 'Bálsamo', description: 'Suave', price: '5000', photo: '/img/b.jpg', active: true });
+    expect(form.variants[0]).toEqual({ id: 'balm-a', label: 'balm-a', stock: '5', photo: '' });
   });
 
   it('turns a kit and its recipe into form values', () => {
