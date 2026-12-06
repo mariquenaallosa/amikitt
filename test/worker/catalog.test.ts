@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getPublicKit, listPublicCatalog } from '../../functions/_lib/db/catalog';
 import { isMaintenance } from '../../functions/_lib/db/appState';
 import { onRequestGet as getCatalog } from '../../functions/api/catalog';
-import { onRequestGet as getImage } from '../../functions/api/images/[...key]';
+import { onRequestGet as getImage } from '../../functions/api/images/[[key]]';
 import { availableStock, kitAvailability } from '../../src/domain/availability';
 import { productPrice } from '../../src/domain/pricing';
 import { createPasswordVerifier } from '../../functions/_lib/auth/password';
