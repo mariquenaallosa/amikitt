@@ -5,6 +5,12 @@ import { createPasswordVerifier, verifyPassword } from '../../functions/_lib/aut
 import { createSession, readSession, revokeSession, sessionCookie } from '../../functions/_lib/auth/session';
 import { clearLoginFailures, consumeLoginAttempt, recordLoginFailure } from '../../functions/_lib/auth/rateLimit';
 import { resetDb } from './setup';
+import { onRequestPost as login } from '../../functions/api/auth/login';
+import { onRequestPost as logout } from '../../functions/api/auth/logout';
+import { onRequestGet as currentSession } from '../../functions/api/auth/session';
+import { onRequestGet as listUsers, onRequestPost as createUser } from '../../functions/api/admin/users/index';
+import { onRequestPatch as updateUser } from '../../functions/api/admin/users/[id]';
+import { onRequestPost as resetPassword } from '../../functions/api/admin/users/[id]/password';
 
 const PEPPER = 'test-pepper-with-at-least-32-bytes';
 const NOW = new Date('2026-12-04T00:00:00.000Z');
@@ -16,6 +22,27 @@ async function insertUser(active = 1): Promise<void> {
     `INSERT INTO admin_users (id, username, password_scheme, password_salt, password_verifier, role, active, created_at, updated_at, password_changed_at)
      VALUES ('u1', 'ana', 'hmac-sha256-v1', 'salt', 'verifier', 'superadmin', ?, ?, ?, ?)`,
   ).bind(active, NOW.toISOString(), NOW.toISOString(), NOW.toISOString()).run();
+}
+
+
+async function seedAuthUser(input: { id: string; username: string; role: 'superadmin' | 'admin'; password?: string; active?: number }): Promise<void> {
+  const verifier = await createPasswordVerifier(input.password ?? 'secret', PEPPER);
+  await env.DB.prepare(
+    `INSERT INTO admin_users (id, username, password_scheme, password_salt, password_verifier, role, active, created_at, updated_at, password_changed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(input.id, input.username, verifier.scheme, verifier.salt, verifier.verifier, input.role, input.active ?? 1, NOW.toISOString(), NOW.toISOString(), NOW.toISOString()).run();
+}
+
+async function loginAs(username: string, password = 'secret'): Promise<{ response: Response; cookie: string }> {
+  const response = await login({
+    request: new Request('https://amikit.test/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.10' },
+      body: JSON.stringify({ username, password }),
+    }),
+    env,
+  } as never);
+  return { response, cookie: response.headers.get('Set-Cookie') ?? '' };
 }
 
 describe('password verifier', () => {
@@ -99,12 +126,17 @@ describe('login rate limits', () => {
   it('keeps the 15-minute boundary millisecond-accurate', async () => {
     const start = new Date('2026-12-04T00:00:00.999Z');
     const beforeBoundary = new Date('2026-12-04T00:15:00.998Z');
+    const atBoundary = new Date('2026-12-04T00:15:00.999Z');
+
+    for (let i = 0; i < 5; i++) await recordLoginFailure(env.DB, 'username', 'lockout-boundary', start);
+    await expect(consumeLoginAttempt(env.DB, 'username', 'lockout-boundary', beforeBoundary)).resolves.toEqual({ allowed: false, retryAfterSeconds: 1 });
+    await expect(consumeLoginAttempt(env.DB, 'username', 'lockout-boundary', atBoundary)).resolves.toEqual({ allowed: true, retryAfterSeconds: 0 });
+
     for (let i = 0; i < 4; i++) await recordLoginFailure(env.DB, 'username', 'before-boundary', start);
     await recordLoginFailure(env.DB, 'username', 'before-boundary', beforeBoundary);
     const before = await env.DB.prepare(`SELECT failures, window_start FROM auth_attempts WHERE scope = 'username' AND identifier = 'before-boundary'`).first<{ failures: number; window_start: string }>();
     expect(before).toEqual({ failures: 5, window_start: start.toISOString() });
 
-    const atBoundary = new Date('2026-12-04T00:15:00.999Z');
     for (let i = 0; i < 4; i++) await recordLoginFailure(env.DB, 'username', 'at-boundary', start);
     await recordLoginFailure(env.DB, 'username', 'at-boundary', atBoundary);
     const at = await env.DB.prepare(`SELECT failures, window_start, blocked_until FROM auth_attempts WHERE scope = 'username' AND identifier = 'at-boundary'`).first<{ failures: number; window_start: string; blocked_until: string | null }>();
@@ -125,4 +157,58 @@ describe('login rate limits', () => {
 it('does not lose concurrent failures for the same username', async () => {
   await Promise.all(Array.from({ length: 5 }, () => recordLoginFailure(env.DB, 'username', 'ana', NOW)));
   await expect(consumeLoginAttempt(env.DB, 'username', 'ana', NOW)).resolves.toEqual({ allowed: false, retryAfterSeconds: 900 });
+});
+
+
+describe('auth routes and user management', () => {
+  it('returns a generic error for unknown users and throttles repeated failures', async () => {
+    for (let i = 0; i < 5; i++) {
+      const { response, cookie } = await loginAs(' nobody ', 'wrong');
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: 'invalid_credentials' });
+      expect(cookie).toBe('');
+    }
+    const { response } = await loginAs('nobody', 'wrong');
+    expect(response.status).toBe(429);
+    expect(JSON.stringify(await response.json())).not.toContain('nobody');
+  });
+
+  it('normalizes login, creates a session, reads it, and logs out', async () => {
+    await seedAuthUser({ id: 'super', username: 'ana', role: 'superadmin' });
+    const { response, cookie } = await loginAs(' ANA ');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ user: { id: 'super', username: 'ana', role: 'superadmin' } });
+    expect(cookie).toMatch(/^amikit_session=/);
+    expect((await currentSession({ request: new Request('https://amikit.test/api/auth/session', { headers: { Cookie: cookie } }), env } as never)).status).toBe(200);
+    const loggedOut = await logout({ request: new Request('https://amikit.test/api/auth/logout', { method: 'POST', headers: { Cookie: cookie } }), env } as never);
+    expect(loggedOut.status).toBe(200);
+    expect(loggedOut.headers.get('Set-Cookie')).toContain('Max-Age=0');
+    expect((await currentSession({ request: new Request('https://amikit.test/api/auth/session', { headers: { Cookie: cookie } }), env } as never)).status).toBe(401);
+  });
+
+  it('forbids admins from mutating users but allows superadmins to manage them', async () => {
+    await seedAuthUser({ id: 'super', username: 'super', role: 'superadmin' });
+    await seedAuthUser({ id: 'admin', username: 'admin', role: 'admin' });
+    const { cookie: adminCookie } = await loginAs('admin');
+    const denied = await createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: adminCookie }, body: JSON.stringify({ username: 'nuevo', password: 'secret' }) }), env } as never);
+    expect(denied.status).toBe(403);
+    expect((await listUsers({ request: new Request('https://amikit.test/api/admin/users', { headers: { Cookie: adminCookie } }), env } as never)).status).toBe(200);
+
+    const { cookie: superCookie } = await loginAs('super');
+    const created = await createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: superCookie }, body: JSON.stringify({ username: ' Nuevo ', password: 'new-secret', role: 'admin' }) }), env } as never);
+    expect(created.status).toBe(201);
+    const createdUser = await created.json() as { user: { id: string; username: string; role: string } };
+    expect(createdUser.user).toMatchObject({ username: 'nuevo', role: 'admin' });
+
+    const reset = await resetPassword({ params: { id: createdUser.user.id }, request: new Request('https://amikit.test/api/admin/users/x/password', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: superCookie }, body: JSON.stringify({ password: 'reset-secret' }) }), env } as never);
+    expect(reset.status).toBe(200);
+    expect((await loginAs('nuevo', 'reset-secret')).response.status).toBe(200);
+  });
+
+  it('does not deactivate the last active superadmin', async () => {
+    await seedAuthUser({ id: 'super', username: 'super', role: 'superadmin' });
+    const { cookie } = await loginAs('super');
+    const response = await updateUser({ params: { id: 'super' }, request: new Request('https://amikit.test/api/admin/users/super', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ active: false }) }), env } as never);
+    expect(response.status).toBe(409);
+  });
 });
