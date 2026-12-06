@@ -1,7 +1,7 @@
-import { LocalStorageRepository, browserStorage, type Repository } from './repository';
-import { seed } from './seed';
+import { ApiRepository } from './apiRepository';
+import type { Repository } from './repository';
 
-/** Default repository for the demo: browser localStorage over the JSON seed. */
+/** Production repository: the Cloudflare Pages Functions API. */
 export function createRepository(): Repository {
-  return new LocalStorageRepository(browserStorage(), seed);
+  return new ApiRepository('/api');
 }

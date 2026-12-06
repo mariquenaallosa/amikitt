@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { availabilityLabel, availableStock, formatARS, productAvailable } from '../../domain';
 import type { Product } from '../../domain';
 import { PlusIcon } from './icons';
@@ -7,7 +7,9 @@ import { Stepper } from './Stepper';
 interface Props {
   product: Product;
   quantity: number;
-  onChange: (productId: string, quantity: number) => void;
+  /** Variant already chosen for this product in the box, if any. */
+  selectedVariantId?: string;
+  onChange: (productId: string, quantity: number, variantId?: string) => void;
 }
 
 function photoOf(product: Product): string | null {
@@ -40,12 +42,18 @@ function PhotoPlaceholder() {
   );
 }
 
-export const ProductCard = memo(function ProductCard({ product, quantity, onChange }: Props) {
-  const max = productAvailable(product);
-  const soldOut = max === 0;
+export const ProductCard = memo(function ProductCard({ product, quantity, selectedVariantId, onChange }: Props) {
+  const total = productAvailable(product);
+  const soldOut = total === 0;
   const price = product.price;
-  const inStockLabels = product.variants.filter((v) => availableStock(v) > 0).map((v) => v.label);
+  const available = product.variants.filter((v) => availableStock(v) > 0);
   const photo = photoOf(product);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [missing, setMissing] = useState(false);
+  const chosenId = selectedVariantId ?? picked;
+  const chosen = available.find((v) => v.id === chosenId);
+  // With a variant chosen the limit is that variant's stock; lines without one use the product total.
+  const max = chosen ? availableStock(chosen) : total;
 
   // Keep keyboard focus on the control that replaces the one just pressed.
   const plusRef = useRef<HTMLButtonElement>(null);
@@ -58,9 +66,18 @@ export const ProductCard = memo(function ProductCard({ product, quantity, onChan
   }, [quantity]);
 
   const change = (next: number) => {
-    if (quantity === 0 && next > 0) pendingFocus.current = 'plus';
-    if (quantity > 0 && next === 0) pendingFocus.current = 'add';
-    onChange(product.id, next);
+    if (quantity === 0 && next > 0) {
+      if (!chosen) {
+        setMissing(true);
+        return;
+      }
+      pendingFocus.current = 'plus';
+    }
+    if (quantity > 0 && next === 0) {
+      pendingFocus.current = 'add';
+      setPicked(undefined);
+    }
+    onChange(product.id, next, chosen?.id);
   };
 
   return (
@@ -94,14 +111,34 @@ export const ProductCard = memo(function ProductCard({ product, quantity, onChan
           </span>
         </p>
 
-        {inStockLabels.length > 0 && (
+        {available.length > 0 && (
           <div className="product-variants">
-            <span className="product-variants-lead">Disponible en:</span>
-            <ul aria-label={`Variantes de ${product.name}`}>
-              {inStockLabels.map((label) => (
-                <li key={label}>{label}</li>
+            <span className="product-variants-lead" id={`variants-${product.id}`}>
+              {quantity === 0 ? 'Elegí una opción:' : 'Opción elegida:'}
+            </span>
+            <div className="product-variant-options" role="radiogroup" aria-labelledby={`variants-${product.id}`}>
+              {available.map((variant) => (
+                <button
+                  key={variant.id}
+                  type="button"
+                  role="radio"
+                  className="product-variant"
+                  aria-checked={variant.id === chosenId}
+                  disabled={quantity > 0 && variant.id !== chosenId}
+                  onClick={() => {
+                    setPicked(variant.id);
+                    setMissing(false);
+                  }}
+                >
+                  {variant.label}
+                </button>
               ))}
-            </ul>
+            </div>
+            {missing && (
+              <p className="product-variant-error" role="alert">
+                Elegí una opción antes de sumar.
+              </p>
+            )}
           </div>
         )}
 

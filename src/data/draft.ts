@@ -44,7 +44,7 @@ export function getDraft(storage: StorageLike | null): KitDraft | null {
     if (typeof parsed === 'object' && parsed !== null && Array.isArray((parsed as KitDraft).lines)) {
       const data = parsed as Record<string, unknown>;
       const draft: KitDraft = {
-        lines: (data.lines as unknown[]).filter(isLine).map((l) => ({ productId: l.productId, quantity: l.quantity })),
+        lines: (data.lines as unknown[]).filter(isLine).map((l) => ({ productId: l.productId, quantity: l.quantity, ...(typeof l.variantId === 'string' && l.variantId ? { variantId: l.variantId } : {}) })),
         updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
       };
       if (typeof data.baseKitId === 'string' && data.baseKitId) draft.baseKitId = data.baseKitId;

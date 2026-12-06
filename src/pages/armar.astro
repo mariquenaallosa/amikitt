@@ -1,14 +1,13 @@
 ---
 import Base from '../layouts/Base.astro';
 import Builder from '../components/builder/Builder';
-import { seed } from '../data/seed';
 ---
 
 <Base
   title="Armá tu kit | AmiKit"
   description="Armá tu kit a medida: elegí los productos, mirá el total mientras sumás y pedilo por WhatsApp. Entrega en Posadas."
 >
-  <Builder client:load initialProducts={seed.products} />
+  <Builder client:load />
   <noscript>
     <p class="container" style="padding-block: 2rem">
       Para armar tu kit necesitás activar JavaScript. Mientras tanto podés ver los

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRepository } from '../../data';
+import { ApiError } from '../../data/api';
+import { submitCheckout } from '../../data/apiRepository';
 import { clearProfile, getProfile, setProfile } from '../../data/customerProfile';
-import { getDraft } from '../../data/draft';
-import { placeOrder } from '../../data/orderFlow';
+import { clearDraft, getDraft } from '../../data/draft';
 import { browserStorage } from '../../data/repository';
 import type { StorageLike } from '../../data/repository';
 import {
@@ -31,6 +32,30 @@ type View =
   | { state: 'empty-draft' }
   | { state: 'ready'; source: Source; model: SummaryModel }
   | { state: 'blocked'; source: Source; model: SummaryModel; shortages: Shortage[] };
+
+const CHECKOUT_KEY = 'amikit:v1:checkout-key';
+
+/** One key per checkout attempt, kept across retries so a lost response never creates a second order. */
+function checkoutKey(storage: StorageLike | null): string {
+  try {
+    const saved = storage?.getItem(CHECKOUT_KEY);
+    if (saved) return saved;
+  } catch {
+    // Storage blocked: fall through to a fresh key.
+  }
+  const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    storage?.setItem(CHECKOUT_KEY, key);
+  } catch {
+    // The key still works for this attempt.
+  }
+  return key;
+}
+
+const CHECKOUT_MESSAGES: Record<string, string> = {
+  maintenance: 'Estamos haciendo mejoras en el sitio. Probá de nuevo en unos minutos.',
+  rate_limited: 'Hubo demasiados intentos. Esperá un momento y probá de nuevo.',
+};
 
 const EMPTY_FORM: OrderFormValues = {
   customerName: '',
@@ -197,23 +222,45 @@ export default function OrderPage() {
     setStatus('Guardando tu pedido…');
 
     try {
-      const outcome = await placeOrder({
-        repo: createRepository(),
-        storage: storageRef.current,
-        source: view.source,
-        input: result.value,
-      });
-
-      if (!outcome.ok) {
+      const storage = storageRef.current;
+      const lines =
+        view.source.type === 'kit'
+          ? (await createRepository().listKitItems(view.source.kitId)).map((item) => ({ productId: item.productId, quantity: item.quantity }))
+          : aggregateLines(getDraft(storage)?.lines ?? []);
+      let created;
+      try {
+        created = await submitCheckout('/api', { idempotencyKey: checkoutKey(storage), source: view.source, lines, customer: result.value });
+      } catch (error) {
         setSubmitting(false);
         setStatus('');
-        if (outcome.reason === 'shortage') {
-          setView({ state: 'blocked', source: view.source, model: view.model, shortages: outcome.shortages });
-        } else {
-          setView({ state: view.source.type === 'kit' ? 'unknown-kit' : 'empty-draft' });
+        const code = error instanceof ApiError ? error.code : '';
+        if (code === 'insufficient_stock' || code === 'variant_required') {
+          const products = await createRepository().listProducts();
+          const shortages = findShortages(lines, products);
+          if (shortages.length > 0) {
+            setView({ state: 'blocked', source: view.source, model: view.model, shortages });
+            return;
+          }
         }
+        if (code === 'unknown_kit') {
+          setView({ state: 'unknown-kit' });
+          return;
+        }
+        if (code === 'unknown_product') {
+          setView({ state: 'empty-draft' });
+          return;
+        }
+        setStatus(CHECKOUT_MESSAGES[code] ?? 'No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');
         return;
       }
+
+      // The order exists now: the next checkout starts with a fresh key and a custom box is emptied.
+      try {
+        storage?.removeItem(CHECKOUT_KEY);
+      } catch {
+        // Nothing to clean up if storage is blocked.
+      }
+      if (view.source.type === 'custom') clearDraft(storage);
 
       setProfile(storageRef.current, {
         customerName: result.value.customerName,
@@ -222,7 +269,7 @@ export default function OrderPage() {
         paymentMethod: result.value.paymentMethod,
       });
       // Same-tab navigation: the confirmation page owns the WhatsApp handoff.
-      window.location.assign(`/pedido/confirmado?code=${encodeURIComponent(outcome.order.code)}&open=1`);
+      window.location.assign(`/pedido/confirmado?token=${encodeURIComponent(created.confirmationToken)}&open=1`);
     } catch {
       setSubmitting(false);
       setStatus('No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');

@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { createRepository } from '../../data';
-import { findOrderByCode, normalizeCode, shouldAutoOpenWhatsApp } from '../../data/orderFlow';
+import { ApiError } from '../../data/api';
+import { fetchConfirmation } from '../../data/apiRepository';
+import { shouldAutoOpenWhatsApp } from '../../data/orderFlow';
 import { browserStorage } from '../../data/repository';
 import { WHATSAPP_PHONE } from '../../config';
 import { buildWhatsAppMessage, whatsappUrl } from '../../domain';
@@ -13,7 +15,7 @@ import './order.css';
 
 type View =
   | { state: 'loading' }
-  | { state: 'unknown'; code: string }
+  | { state: 'unknown'; reason: 'missing-token' | 'not-found' | 'error' }
   | { state: 'found'; order: Order; model: SummaryModel };
 
 /** Delay before WhatsApp opens by itself, so the customer sees the confirmation first. */
@@ -29,19 +31,19 @@ export default function ConfirmationPage() {
     let cancelled = false;
     let timer: number | undefined;
     const params = new URLSearchParams(window.location.search);
-    const code = normalizeCode(params.get('code') ?? '');
+    const token = params.get('token') ?? '';
     const autoOpen = params.get('open') === '1';
     // Drop ?open so sharing or reloading the page never re-triggers the handoff.
-    if (autoOpen) window.history.replaceState(null, '', `${window.location.pathname}?code=${encodeURIComponent(code)}`);
+    if (autoOpen) window.history.replaceState(null, '', `${window.location.pathname}?token=${encodeURIComponent(token)}`);
 
     (async () => {
-      const repository = createRepository();
-      const order = await findOrderByCode(repository, code);
-      if (cancelled) return;
-      if (!order) {
-        setView({ state: 'unknown', code });
+      if (!token) {
+        setView({ state: 'unknown', reason: 'missing-token' });
         return;
       }
+      const repository = createRepository();
+      const order = await fetchConfirmation('/api', token);
+      if (cancelled) return;
       const products = await repository.listProducts();
       if (cancelled) return;
       setView({ state: 'found', order, model: summaryFromOrder(order, products) });
@@ -53,8 +55,10 @@ export default function ConfirmationPage() {
           window.location.assign(whatsappUrl(WHATSAPP_PHONE, buildWhatsAppMessage(order)));
         }, AUTO_OPEN_DELAY_MS);
       }
-    })().catch(() => {
-      if (!cancelled) setView({ state: 'unknown', code });
+    })().catch((error: unknown) => {
+      if (cancelled) return;
+      const notFound = error instanceof ApiError && (error.status === 404 || error.status === 400);
+      setView({ state: 'unknown', reason: notFound ? 'not-found' : 'error' });
     });
 
     return () => {
@@ -78,9 +82,12 @@ export default function ConfirmationPage() {
   }
 
   if (view.state === 'unknown') {
-    const help = view.code
-      ? `Hola AmiKit! Hice un pedido y quiero consultar por él (código ${view.code}).`
-      : 'Hola AmiKit! Quiero consultar por un pedido.';
+    const help = 'Hola AmiKit! Hice un pedido y quiero consultar por él.';
+    const explanation = {
+      'missing-token': 'Falta el enlace de confirmación del pedido.',
+      'not-found': 'No encontramos un pedido con ese enlace de confirmación.',
+      error: 'No pudimos cargar tu pedido. Revisá tu conexión y recargá la página.',
+    }[view.reason];
     return (
       <div className="order container">
         <header className="order-header">
@@ -89,10 +96,7 @@ export default function ConfirmationPage() {
         </header>
         <div className="order-state">
           <p>
-            {view.code
-              ? `No hay un pedido con el código ${view.code} en este dispositivo. Revisá que esté bien escrito.`
-              : 'Falta el código del pedido en el link.'}{' '}
-            Si lo hiciste desde otro celular o computadora, escribinos por WhatsApp con tu código y lo vemos enseguida.
+            {explanation} Si ya hiciste el pedido, escribinos por WhatsApp con tu código y lo vemos enseguida.
           </p>
           <div className="order-state-actions">
             <a className="btn btn-primary" href={whatsappUrl(WHATSAPP_PHONE, help)} rel="noopener">

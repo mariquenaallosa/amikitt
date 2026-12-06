@@ -582,6 +582,58 @@ html:has(.builder[data-has-items]) {
   border-radius: var(--radius-pill);
 }
 
+.product-variant-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.product-variant {
+  min-height: 2.25rem;
+  padding: 0.15rem 0.7rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ink-deep);
+  background: var(--paper-warm-shade);
+  border: 1.5px solid var(--paper-border);
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+
+.product-variant[aria-checked='true'] {
+  background: var(--ink-deep);
+  color: var(--lime);
+  border-color: var(--ink-deep);
+}
+
+.product-variant:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.product-variant-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.catalog-error {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-5);
+  background: #fdecea;
+  border: 2px solid var(--danger);
+  border-radius: var(--radius-md);
+  color: var(--ink-deep);
+}
+
+.catalog-error h2 {
+  color: var(--danger);
+  font-size: var(--text-xl);
+}
+
 /* Product Action / Button / Stepper */
 .product-action {
   margin-top: auto;
