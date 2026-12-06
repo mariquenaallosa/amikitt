@@ -60,6 +60,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T6 assessment is `medium` risk and `review_due: false` (`under_budget`, 737 changed lines); no review was started. The change exceeds the 400-line delivery budget and contains noted deviations, so the PR strategy must be decided before the first PR.
 - T7 assessment is `medium` risk and `review_due: false` (`under_budget`, 3,117 changed lines, base `eabe3da`); no review was started. The single-PR `size:exception` covers the delivery budget.
 - T6b assessment is `medium` risk and `review_due: false` (`under_budget`, 323 changed lines, base `388d608`); no review was started.
+- T8 assessment is `medium` risk and `review_due: false` (`under_budget`, 940 changed lines, base `18024b4`); no review was started. The assessment was run before the trailing-blank-line amend; code content is otherwise identical.
 - **Delivery strategy:** `single-pr` with maintainer-approved `size:exception` (2026-12-06).
 - **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
 - **400-line budget risk:** high. The maintainer explicitly accepted one large PR despite the budget.
@@ -95,7 +96,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - [x] **T6** Implement R2 uploads, admin catalog CRUD, history guards, and admin image upload UI. Commit `2283c99`; assessment `medium`/`under_budget`, no review due; over the 400-line PR budget.
 - [x] **T6b** Tighten uploads to 1 MiB and JPEG/WebP only, and add optional variant-image upload with selected-variant photo fallback. Commit `5a5cf0d`; assessment `medium`/`under_budget`, no review due.
 - [x] **T7** Replace seed/localStorage reads with `ApiRepository` and dynamic public components. Commit `b712eae`; assessment `medium`/`under_budget`, no review due.
-- [ ] **T8** Implement atomic checkout, idempotency, confirmation tokens, and snapshots.
+- [x] **T8** Implement atomic checkout, idempotency, confirmation tokens, and snapshots. Commit `199a763`; assessment `medium`/`under_budget`, no review due.
 - [ ] **T9** Implement admin order transitions, reservation release/delivery, and variant reassignment.
 - [ ] **T10** Implement idempotent stock adjustments through D1 movements.
 - [ ] **T11** Implement order expiration and the cron Worker with shared-secret invocation.
@@ -140,12 +141,14 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T7 deviations: added shared `catalog.css` and `parts.tsx`; used `client:only="react"` for kit routes to avoid redirect hydration mismatch; invented later client endpoint shapes for orders, stock movements, and reset. The sold-out kit-recipe concern is handled: `recipeView` hides unknown lines and renders a "producto sin stock" summary, while `kitAvailability` counts missing products as zero available. No T8 blocker.
 - T6b committed at `5a5cf0d feat: enforce image limits and optional variant photos` (7 files, 323 changed lines). Verified: `test/worker/catalog.test.ts` (28 tests), `npm test` (222 unit + 45 Worker tests), `npx astro check` (0 errors, 13 hints), `npm run build` (9 pages); `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
 - T6b deviations: added optional `KitFormValues.photo` and kit image validation/mapping in `src/domain/admin.ts` so kits can carry a photo; replaced the product form's free-text photo URL with the upload control. Residual risk: the browser optimizer has no automated test because the unit environment lacks canvas; Safari versions without canvas WebP encoding fail explicitly instead of uploading.
+- T8 committed at `199a763 feat: create orders and reserve stock atomically` (9 files, 940 changed lines after the trailing blank-line amend). Verified: `test/worker/orders.test.ts` (16 tests), `npm test` (219 unit + 61 Worker tests), `npx astro check` (0 errors, 13 hints), `npm run build` (9 pages); `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
+- T8 deviations: added `unknown_variant` to the draft error union; removed the old local `placeOrder`/`findOrderByCode` path; fixed a T7 `aggregateLines` bug that dropped `variantId`, which would have made every custom checkout fail `variant_required`; the confirmation page needed no change because T7 already handles loading, invalid-token, and network states. Residual risks: no order/confirmation rate limit; the idempotency-race and code-collision retry branches are implemented but not directly tested; replaying a key with a different payload returns the original order unchecked; a lost response leaves the customer without the raw token (they get the order code and a manual WhatsApp link).
 - Delivery decision: the maintainer chose one PR and explicitly approved `size:exception` on 2026-12-06. `single-pr` is now the recorded strategy; the ~4,000-line combined diff will be reviewed as one PR.
 - Remaining risk: T1 and T2 native review authority is not cleared. Resolve the review boundary before treating either commit as review-approved.
 
 ## Next step
 
-1. Start T8 (atomic checkout, idempotency, confirmation tokens, and snapshots) as the next work-unit commit.
+1. Start T9 (admin orders, transitions, reservation release/delivery, and variant reassignment) as the next work-unit commit.
 2. Keep the T2 transitional legacy-`localStorage` risk visible until the remaining browser repository paths are removed.
-3. Address the T4/T6/T6b/T7 non-blocking warnings and residual risks during later hardening or when touching the affected files.
+3. Address the T4/T6/T6b/T7/T8 non-blocking warnings and residual risks during later hardening or when touching the affected files.
 4. Prepare the single PR after T13, with the approved `size:exception` recorded.
