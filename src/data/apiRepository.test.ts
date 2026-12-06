@@ -63,15 +63,19 @@ describe('ApiRepository admin writes', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/admin/reset', expect.objectContaining({ method: 'POST', credentials: 'same-origin' }));
   });
 
-  it('posts stock movements and throws ApiError on failure', async () => {
-    const movement = { id: 'm1', variantId: 'v1', reason: 'load', stockDelta: 1, reservedDelta: 0, createdAt: '2026-12-04T00:00:00Z' };
-    const fetchMock = vi.fn().mockResolvedValueOnce(json({ ok: true })).mockResolvedValueOnce(json({ error: 'stock_invariant' }, 409));
+  it('refuses to write stock movements from the browser', async () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
-    const repo = new ApiRepository('/api');
-    await repo.saveStockMovements([movement] as never);
-    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/stock-movements');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ movements: [movement] });
-    await expect(repo.saveStockMovements([movement] as never)).rejects.toMatchObject({ status: 409, code: 'stock_invariant' });
+    await expect(new ApiRepository('/api').saveStockMovements([] as never)).rejects.toMatchObject({ status: 405, code: 'not_supported' });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reads stock movements from the admin endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ movements: [{ id: 'adjust:a', variantId: 'v1' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const repo = new ApiRepository('/api', true);
+    await expect(repo.listStockMovements('v1')).resolves.toHaveLength(1);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/stock-movements?variantId=v1');
   });
 
   it('updates a product through the admin API and creates it when it does not exist yet', async () => {

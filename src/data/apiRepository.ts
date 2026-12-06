@@ -137,9 +137,9 @@ export class ApiRepository implements Repository {
     const query = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
     return (await apiFetch<{ movements: StockMovement[] }>(`${this.base}/admin/stock-movements${query}`)).movements;
   }
-  async saveStockMovements(movements: StockMovement[]) {
-    this.invalidate();
-    await apiSend(`${this.base}/admin/stock-movements`, 'POST', { movements });
+  /** Stock changes go through `POST /admin/stock` (adjustStockAction); movements are never written by the client. */
+  async saveStockMovements(_movements: StockMovement[]): Promise<void> {
+    throw new ApiError(405, 'not_supported', 'El stock se ajusta con la acción de ajuste; el historial no se escribe desde el navegador.');
   }
 
   async reset() {

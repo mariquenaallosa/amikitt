@@ -2,6 +2,9 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createPasswordVerifier } from '../../functions/_lib/auth/password';
 import { createOrder, reassignOrder, transitionOrder, type CheckoutInput } from '../../functions/_lib/db/orders';
+import { adjustStock } from '../../functions/_lib/db/stock';
+import { onRequestPost as stockApi } from '../../functions/api/admin/stock';
+import { onRequestGet as movementsApi } from '../../functions/api/admin/stock-movements/index';
 import { onRequestPost as login } from '../../functions/api/auth/login';
 import { onRequestGet as listOrdersApi } from '../../functions/api/admin/orders/index';
 import { onRequestPost as statusApi } from '../../functions/api/admin/orders/[id]/status';
@@ -471,5 +474,138 @@ describe('admin order API', () => {
     const response = await statusApi({ request: post(`/api/admin/orders/${orderId}/status`, cookie, { status: 'Confirmed' }), env, params: { id: orderId } } as never);
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: 'internal_error' });
+  });
+});
+
+describe('adjustStock', () => {
+  const input = (overrides: Record<string, unknown> = {}) => ({ operationId: 'stock-op-1', variantId: 'v1', mode: 'delta' as const, amount: -1, note: 'Rotura', actorId: 'u1', now: '2026-12-04T00:00:00Z', ...overrides });
+  const movement = (id: string) => env.DB.prepare(`SELECT variant_id, order_id, reason, stock_delta, reserved_delta, actor_user_id, note, created_at FROM stock_movements WHERE id = ?`).bind(id).first();
+
+  async function seedReserved(stock = 3, reserved = 2): Promise<void> {
+    await seedCatalogForCheckout({ stock });
+    await seedAdmin();
+    await env.DB.prepare(`UPDATE variants SET reserved = ? WHERE id = 'v1'`).bind(reserved).run();
+  }
+
+  it('rejects an adjustment that would leave stock below reserved', async () => {
+    await seedReserved();
+    expect(await adjustStock(env.DB, input({ operationId: 'stock-1', mode: 'set', amount: 1, note: 'Recuento' }))).toEqual({ ok: false, code: 'below_reserved' });
+    expect(await adjustStock(env.DB, input({ operationId: 'stock-1b', amount: -2 }))).toEqual({ ok: false, code: 'below_reserved' });
+    expect(await stockOf('v1')).toEqual({ stock: 3, reserved: 2 });
+    expect(await movement('adjust:stock-1')).toBeNull();
+  });
+
+  it('records a valid delta as one movement and lets the trigger update the stock', async () => {
+    await seedReserved();
+    expect(await adjustStock(env.DB, input())).toEqual({ ok: true });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 2 });
+    expect(await movement('adjust:stock-op-1')).toEqual({ variant_id: 'v1', order_id: null, reason: 'adjust', stock_delta: -1, reserved_delta: 0, actor_user_id: 'u1', note: 'Rotura', created_at: '2026-12-04T00:00:00Z' });
+  });
+
+  it('supports set mode and uses the load reason only for positive Ingreso notes', async () => {
+    await seedReserved();
+    expect(await adjustStock(env.DB, input({ operationId: 'set-1', mode: 'set', amount: 10, note: 'Recuento o corrección' }))).toEqual({ ok: true });
+    expect(await stockOf('v1')).toEqual({ stock: 10, reserved: 2 });
+    expect(await movement('adjust:set-1')).toMatchObject({ reason: 'adjust', stock_delta: 7 });
+    expect(await adjustStock(env.DB, input({ operationId: 'load-1', amount: 5, note: 'Ingreso de mercadería: proveedor' }))).toEqual({ ok: true });
+    expect(await movement('adjust:load-1')).toMatchObject({ reason: 'load', stock_delta: 5 });
+    expect(await adjustStock(env.DB, input({ operationId: 'load-2', amount: -1, note: 'Ingreso mal cargado' }))).toEqual({ ok: true });
+    expect(await movement('adjust:load-2')).toMatchObject({ reason: 'adjust' });
+    expect(await adjustStock(env.DB, input({ operationId: 'adj-3', amount: 1, note: 'Otro motivo' }))).toEqual({ ok: true });
+    expect(await movement('adjust:adj-3')).toMatchObject({ reason: 'adjust' });
+  });
+
+  it('is idempotent for a replayed operation id, even when it would now be rejected', async () => {
+    await seedReserved();
+    expect(await adjustStock(env.DB, input())).toEqual({ ok: true });
+    expect(await adjustStock(env.DB, input())).toEqual({ ok: true });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 2 });
+    expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM stock_movements WHERE id = 'adjust:stock-op-1'`).first<{ n: number }>())?.n).toBe(1);
+    expect(await adjustStock(env.DB, input({ amount: -5 }))).toEqual({ ok: true });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 2 });
+  });
+
+  it('applies a set adjustment against the stock at insert time', async () => {
+    await seedReserved();
+    const results = await Promise.all([adjustStock(env.DB, input({ operationId: 'race-1', mode: 'set', amount: 6 })), adjustStock(env.DB, input({ operationId: 'race-2', mode: 'set', amount: 6 }))]);
+    expect(results).toEqual([{ ok: true }, { ok: true }]);
+    expect(await stockOf('v1')).toEqual({ stock: 6, reserved: 2 });
+  });
+
+  it('rejects unknown variants and invalid amounts', async () => {
+    await seedReserved();
+    expect(await adjustStock(env.DB, input({ variantId: 'ghost' }))).toEqual({ ok: false, code: 'unknown_variant' });
+    expect(await adjustStock(env.DB, input({ amount: 1.5 }))).toEqual({ ok: false, code: 'invalid_amount' });
+    expect(await adjustStock(env.DB, input({ amount: Number.NaN }))).toEqual({ ok: false, code: 'invalid_amount' });
+    expect(await adjustStock(env.DB, input({ mode: 'set', amount: -1 }))).toEqual({ ok: false, code: 'below_reserved' });
+    expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM stock_movements`).first<{ n: number }>())?.n).toBe(0);
+  });
+});
+
+describe('admin stock API', () => {
+  async function adminCookie(): Promise<string> {
+    const verifier = await createPasswordVerifier('secret', env.SESSION_PEPPER);
+    await env.DB.prepare(
+      `INSERT INTO admin_users (id, username, password_scheme, password_salt, password_verifier, role, active, created_at, updated_at, password_changed_at)
+       VALUES ('u1', 'admin', ?, ?, ?, 'admin', 1, '${TS}', '${TS}', '${TS}')`,
+    ).bind(verifier.scheme, verifier.salt, verifier.verifier).run();
+    const response = await login({
+      request: new Request('https://amikit.test/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.11' }, body: JSON.stringify({ username: 'admin', password: 'secret' }) }),
+      env,
+    } as never);
+    return response.headers.get('Set-Cookie') ?? '';
+  }
+
+  const body = (overrides: Record<string, unknown> = {}) => ({ operationId: 'api-stock-1', variantId: 'v1', mode: 'delta', amount: 2, note: 'Ingreso de mercadería', ...overrides });
+  const post = (cookie: string, payload: unknown, headers: Record<string, string> = {}) =>
+    stockApi({ request: new Request('https://amikit.test/api/admin/stock', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, ...headers }, body: typeof payload === 'string' ? payload : JSON.stringify(payload) }), env } as never);
+
+  it('adjusts stock for admins and maps errors to HTTP statuses', async () => {
+    await seedCatalogForCheckout();
+    const cookie = await adminCookie();
+    expect((await post('', body())).status).toBe(401);
+    expect((await post(cookie, body(), { Origin: 'https://evil.example' })).status).toBe(403);
+    for (const bad of ['{nope', body({ operationId: '' }), body({ operationId: 'bad id!' }), body({ mode: 'add' }), body({ amount: 1.5 }), body({ amount: '2' }), body({ amount: 10_000_000 }), body({ note: ' ' }), body({ note: 'x'.repeat(201) }), body({ variantId: '' })]) {
+      expect((await post(cookie, bad)).status).toBe(400);
+    }
+    expect((await post(cookie, body({ variantId: 'ghost' }))).status).toBe(404);
+    const first = await post(cookie, body());
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ ok: true });
+    expect((await post(cookie, body())).status).toBe(200);
+    expect(await stockOf('v1')).toEqual({ stock: 4, reserved: 0 });
+    expect(await env.DB.prepare(`SELECT reason, actor_user_id FROM stock_movements WHERE id = 'adjust:api-stock-1'`).first()).toEqual({ reason: 'load', actor_user_id: 'u1' });
+    const below = await post(cookie, body({ operationId: 'api-stock-2', mode: 'set', amount: 0 }));
+    expect(below.status).toBe(200);
+    await env.DB.prepare(`UPDATE variants SET reserved = 1 WHERE id = 'v1'`).run();
+    const blocked = await post(cookie, body({ operationId: 'api-stock-3', mode: 'set', amount: 0 }));
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toEqual({ error: 'below_reserved' });
+  });
+
+  it('does not leak internals on unexpected failures', async () => {
+    await seedCatalogForCheckout();
+    const cookie = await adminCookie();
+    await env.DB.exec('DROP TABLE stock_movements;');
+    const response = await post(cookie, body());
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'internal_error' });
+  });
+
+  it('lists movements newest first for admins only, optionally by variant', async () => {
+    await seedCatalogForCheckout();
+    const cookie = await adminCookie();
+    await adjustStock(env.DB, { operationId: 'm-1', variantId: 'v1', mode: 'delta', amount: 1, note: 'Ingreso de mercadería', actorId: 'u1', now: '2026-12-04T01:00:00Z' });
+    await adjustStock(env.DB, { operationId: 'm-2', variantId: 'v2', mode: 'delta', amount: -1, note: 'Rotura', actorId: 'u1', now: '2026-12-04T02:00:00Z' });
+    const get = (query: string, c = cookie) => movementsApi({ request: new Request(`https://amikit.test/api/admin/stock-movements${query}`, { headers: { Cookie: c } }), env } as never);
+    expect((await get('', '')).status).toBe(401);
+    const all = await get('');
+    expect(all.status).toBe(200);
+    expect(all.headers.get('Cache-Control')).toBe('no-store');
+    const { movements } = await all.json() as { movements: { id: string; variantId: string; reason: string; stockDelta: number; reservedDelta: number; timestamp: string; note?: string }[] };
+    expect(movements.map((m) => m.id)).toEqual(['adjust:m-2', 'adjust:m-1']);
+    expect(movements[1]).toEqual({ id: 'adjust:m-1', variantId: 'v1', reason: 'load', stockDelta: 1, reservedDelta: 0, timestamp: '2026-12-04T01:00:00Z', note: 'Ingreso de mercadería' });
+    const filtered = await (await get('?variantId=v1')).json() as { movements: { id: string }[] };
+    expect(filtered.movements.map((m) => m.id)).toEqual(['adjust:m-1']);
   });
 });

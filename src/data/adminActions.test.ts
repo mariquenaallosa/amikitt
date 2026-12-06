@@ -104,29 +104,40 @@ describe('order actions (thin API clients)', () => {
   });
 });
 
-describe('adjustStockAction', () => {
-  it('saves the new stock and the movement with its note', async () => {
+describe('adjustStockAction (thin API client)', () => {
+  it('posts the adjustment with a stable operation id and changes nothing locally', async () => {
     const repo = await setup();
-    const result = await adjustStockAction(repo, 'balm-a', { mode: 'delta', amount: 4 }, { note: 'Llegó mercadería', reason: 'load', now: NOW });
-    expect(result.ok).toBe(true);
-    expect((await repo.getProduct('balm'))?.variants[0]?.stock).toBe(9);
-    const [movement] = await repo.listStockMovements('balm-a');
-    expect(movement).toMatchObject({ reason: 'load', stockDelta: 4, note: 'Llegó mercadería' });
-  });
-
-  it('returns a Spanish message on failure and writes nothing', async () => {
-    const repo = await setup();
-    const result = await adjustStockAction(repo, 'balm-a', { mode: 'set', value: 5 }, { note: 'x', now: NOW });
-    expect(result.ok).toBe(false);
+    const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await adjustStockAction('balm-a', { mode: 'delta', amount: 4 }, { note: 'Ingreso de mercadería', operationId: 'op-1' });
+    expect(result).toEqual({ ok: true, id: 'balm-a' });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/stock');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ operationId: 'op-1', variantId: 'balm-a', mode: 'delta', amount: 4, note: 'Ingreso de mercadería' });
+    expect((await repo.getProduct('balm'))?.variants[0]?.stock).toBe(5);
     expect(await repo.listStockMovements()).toEqual([]);
   });
 
-  it('gives each movement its own id', async () => {
-    const repo = await setup();
-    await adjustStockAction(repo, 'balm-a', { mode: 'delta', amount: 1 }, { note: 'a', now: NOW });
-    await adjustStockAction(repo, 'balm-a', { mode: 'delta', amount: 1 }, { note: 'b', now: NOW });
-    const ids = (await repo.listStockMovements()).map((m) => m.id);
-    expect(new Set(ids).size).toBe(2);
+  it('sends set adjustments as the new amount and generates a fresh id per call by default', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    await adjustStockAction('balm-a', { mode: 'set', value: 9 }, { note: 'Recuento' });
+    await adjustStockAction('balm-a', { mode: 'set', value: 9 }, { note: 'Recuento' });
+    const [first, second] = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body));
+    expect(first).toMatchObject({ mode: 'set', amount: 9 });
+    expect(first.operationId).not.toBe(second.operationId);
+  });
+
+  it('turns API and network failures into Spanish messages', async () => {
+    const fail = async (response: Response | Error) => {
+      vi.stubGlobal('fetch', response instanceof Error ? vi.fn().mockRejectedValue(response) : vi.fn().mockResolvedValue(response));
+      return adjustStockAction('balm-a', { mode: 'delta', amount: -1 }, { note: 'Rotura' });
+    };
+    expect(await fail(json({ error: 'below_reserved' }, 409))).toMatchObject({ ok: false, error: 'below_reserved', message: expect.stringContaining('reservado') });
+    expect(await fail(json({ error: 'unknown_variant' }, 404))).toMatchObject({ ok: false, error: 'unknown_variant' });
+    expect(await fail(json({ error: 'invalid_request' }, 400))).toMatchObject({ ok: false, error: 'invalid_request' });
+    expect(await fail(json({ error: 'internal_error' }, 500))).toMatchObject({ ok: false, message: expect.stringContaining('Probá de nuevo') });
+    expect(await fail(new TypeError('offline'))).toMatchObject({ ok: false, error: 'network' });
   });
 });
 
@@ -140,15 +151,14 @@ describe('catalog actions', () => {
     variants: [{ label: 'Avena', stock: '6', photo: '' }],
   };
 
-  it('creates a product and records the initial load', async () => {
+  it('creates a product without posting its own initial-load movement (the product API records it)', async () => {
     const repo = await setup();
+    const saveMovements = vi.spyOn(repo, 'saveStockMovements');
     const result = await saveProductAction(repo, form, undefined, NOW);
     expect(result).toMatchObject({ ok: true, id: 'jabon-de-avena' });
     expect((await repo.getProduct('jabon-de-avena'))?.variants[0]?.stock).toBe(6);
-    expect((await repo.listStockMovements()).find((m) => m.variantId === 'jabon-de-avena-avena')).toMatchObject({
-      reason: 'load',
-      stockDelta: 6,
-    });
+    expect(saveMovements).not.toHaveBeenCalled();
+    expect(await repo.listStockMovements()).toEqual([]);
   });
 
   it('returns field errors and saves nothing when invalid', async () => {
