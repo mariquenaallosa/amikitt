@@ -117,7 +117,7 @@ If the public catalog, checkout, or admin confirmation fails, stop the launch an
 Inspect `cron_runs` and require the most recent successful run to be no more than 30 minutes old:
 
 ```sql
-SELECT started_at, finished_at, status, detail
+SELECT started_at, finished_at, status, error_message
 FROM cron_runs
 ORDER BY started_at DESC
 LIMIT 10;

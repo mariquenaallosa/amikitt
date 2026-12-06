@@ -105,7 +105,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - [x] **T10** Implement idempotent stock adjustments through D1 movements. Commit `5cbd43a`; assessment `medium`/`under_budget`, no review due.
 - [x] **T11** Implement order expiration and the cron Worker with shared-secret invocation. Commit `d026280`; assessment `medium`/`under_budget`, no review due.
 - [x] **T12** Implement maintenance mode, guarded reset, R2 cleanup, and remove the demo PIN. Commits `2d0fc17`, `74fb559`; correction review approved and acknowledged.
-- [-] **T13** Add Playwright E2E, CI checks, deployment runbook, backup/restore, and smoke procedure. In progress (2026-12-06).
+- [x] **T13** Add Playwright E2E, CI checks, deployment runbook, backup/restore, and smoke procedure. Done 2026-12-06; verifier correction (runbook `error_message` column) applied.
 
 ## Provisional PR slices
 
