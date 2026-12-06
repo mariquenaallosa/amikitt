@@ -53,6 +53,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T1 review is deferred: the 15-file candidate exceeded the native lens context budget and no review authority was created.
 - T2 review found a transitional legacy-`localStorage` blocker. The blocker is accepted as expected demo state because the approved spec forbids migrating demo data; the `LocalStorageRepository` is replaced in T7.
 - T3 review is approved and acknowledged under lineage `review-09ec7b955d11eb9c`; authority is burned. One non-blocking reliability warning remains: assert the just-before-expiry lockout outcome in `test/worker/auth.test.ts`.
+- T4 review is approved and acknowledged under lineage `review-4c2d764b71ed45d3`; authority is burned. Eight blockers were resolved in the bounded correction; six non-blocking warnings remain for later hardening.
 - **Delivery strategy:** `ask-on-risk`.
 - **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
 - **400-line budget risk:** high. Chained PRs are recommended.
@@ -83,7 +84,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - [x] **T1** Add `wrangler.jsonc`, `wrangler.test.jsonc`, Worker Vitest config, D1 migration, triggers, test setup, and runtime scripts. Remove `wrangler.json`. Commit `673bced`.
 - [ ] **T2** Align domain types, pricing, variant allocation, and order status with the production model. Commit `dbcf97f`; partial because the native review found a transitional legacy-`localStorage` blocker; no migration or fallback was added per spec.
 - [x] **T3** Implement password verifier, secure sessions, cookie handling, origin checks, and login rate limiting. Commits `7b0da1b` and `a1d43f1`; native review approved and acknowledged.
-- [ ] **T4** Implement login/logout/session, admin middleware, user management, and superadmin bootstrap.
+- [x] **T4** Implement login/logout/session, admin middleware, user management, and superadmin bootstrap. Commits `725aab3` and `c0d4766`; native review approved and acknowledged.
 - [ ] **T5** Implement public catalog reads, image serving, no-store catalog responses, and maintenance checks.
 - [ ] **T6** Implement R2 uploads, admin catalog CRUD, history guards, and admin image upload UI.
 - [ ] **T7** Replace seed/localStorage reads with `ApiRepository` and dynamic public components.
@@ -132,11 +133,13 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T2 review finding: legacy `localStorage` records with `Variant.price` but no `Product.price` can produce `undefined`/`NaN` in admin forms. Accepted as transitional demo state; no migration or fallback was added because the approved spec forbids demo-data migration and T7 replaces `LocalStorageRepository` with `ApiRepository`.
 - T3 committed at `7b0da1b feat: add keyed password verification and admin sessions` plus `a1d43f1 fix: make login rate limit window millisecond-accurate`. Verified: `npx vitest run --config vitest.workers.config.ts test/worker/auth.test.ts` (9 tests), `npm test` (213 unit + 11 Worker tests), `npx astro check` (0 errors, 14 hints), `npm run build` passed; `git status` clean.
 - T3 native review approved and acknowledged under lineage `review-09ec7b955d11eb9c`; authority burned. Non-blocking warning: add a just-before-expiry lockout assertion to `test/worker/auth.test.ts`.
+- T4 committed at `725aab3 feat: add username login and superadmin user management` plus `c0d4766 fix: harden admin user updates and bootstrap prompt`. Verified: `npx vitest run --config vitest.workers.config.ts test/worker/auth.test.ts` (17 tests), `npm test` (213 unit + 17 Worker tests), `npm run typecheck` (0 errors), and `git status` clean.
+- T4 native review approved and acknowledged under lineage `review-4c2d764b71ed45d3`; authority burned. Eight blockers were resolved by the bounded 74-line correction. Six non-blocking warnings remain for later hardening: `[id].ts` role/deactivation edge cases, `http.ts` JSON helper behavior, login input handling, and the bootstrap prompt path.
 - Remaining risk: T1 and T2 native review authority is not cleared. Resolve the review boundary before treating either commit as review-approved.
 
 ## Next step
 
 1. Choose the chain strategy (`stacked-to-main` or `feature-branch-chain`) before creating the first PR.
-2. Start T4 (auth routes, admin users, and superadmin bootstrap) as the next work-unit commit.
+2. Start T5 (public catalog service and API) as the next work-unit commit.
 3. Keep the T2 transitional legacy-`localStorage` risk visible until T7 removes the browser repository.
-4. Add the T3 non-blocking rate-limit boundary assertion when touching `test/worker/auth.test.ts` in T4.
+4. Address the T4 non-blocking warnings during later hardening or when touching the affected files.
