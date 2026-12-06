@@ -71,6 +71,7 @@ A Cloudflare Worker Cron Trigger expires eligible pending orders. Each order exp
 
 - A product has one current price shared by all its variants.
 - A variant has a label, physical stock, reserved stock, and optional image.
+- Product, kit, and variant images are optional. An uploaded image is at most 1 MiB and must be JPEG or WebP; PNG is rejected. The selected variant photo is shown when it exists, otherwise the product photo is the fallback.
 - Different presentations are independent products.
 - Products and variants referenced by orders are deactivated rather than physically deleted.
 - Both `admin` and `superadmin` can deactivate a product. Deactivation hides it from the store, preserves history, and allows reactivation.
@@ -228,7 +229,7 @@ D1 Time Travel provides seven days of point-in-time recovery on the free plan. T
 - `admin` cannot perform superadmin operations.
 - Username/IP rate limits and generic login responses.
 - Private order records cannot be read publicly.
-- Invalid image types and oversized uploads are rejected.
+- Invalid image types and oversized uploads are rejected; PNG is rejected even with a valid signature, and the 1 MiB limit is enforced.
 - An `admin` cannot reset data; reset preserves only the superadmin and its current session.
 
 ### End-to-end checks

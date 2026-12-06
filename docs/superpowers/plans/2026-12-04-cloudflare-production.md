@@ -993,9 +993,10 @@ git commit -m "feat: expose dynamic public catalog and images"
 - [ ] **Step 1: Write failing tests**
 
 ```ts
-it('rejects an upload with a non-image signature', async () => {
+it('rejects a PNG upload even with a valid signature', async () => {
   const form = new FormData();
-  form.set('file', new File([new TextEncoder().encode('not an image')], 'evil.png', { type: 'image/png' }));
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  form.set('file', new File([png], 'photo.png', { type: 'image/png' }));
   const response = await onRequestPost({
     request: new Request('https://amikit.test/api/admin/uploads', {
       method: 'POST', headers: { Cookie: superadminCookie }, body: form,
@@ -1024,7 +1025,7 @@ Expected: FAIL because upload and admin catalog routes do not exist.
 
 - [ ] **Step 3: Implement upload validation and storage**
 
-Accept `multipart/form-data` with one `file` field. Enforce a 5 MiB byte limit. Detect the signature: JPEG `FF D8 FF`, PNG `89 50 4E 47`, WebP `RIFF....WEBP`. Map to `.jpg`, `.png`, `.webp`. Generate `products/<uuid>.<ext>` or `kits/<uuid>.<ext>` from a required `kind` form field. Store with `env.IMAGES.put(key, bytes, { httpMetadata: { contentType } })`. Return `{ key, url: `/api/images/${key}` }`.
+Accept `multipart/form-data` with one `file` field. Enforce a 1 MiB (1,048,576-byte) limit. Accept only JPEG (`FF D8 FF`) and WebP (`RIFF....WEBP`); reject PNG and every other type with `415` even when the declared content type says image. Oversized files return `413`. Map to `.jpg` or `.webp`. Generate `products/<uuid>.<ext>` or `kits/<uuid>.<ext>` from a required `kind` form field. Store with `env.IMAGES.put(key, bytes, { httpMetadata: { contentType } })`. Return `{ key, url: `/api/images/${key}` }`. The browser client resizes to at most 2000 px on the longest side and re-encodes before upload; the server still enforces the byte and signature limits.
 
 - [ ] **Step 4: Implement lifecycle rules**
 
@@ -1048,6 +1049,43 @@ Expected: PASS.
 ```bash
 git add functions/api/admin functions/_lib/db/catalogAdmin.ts src/components/admin test/worker/catalog.test.ts
 git commit -m "feat: add R2 uploads and safe catalog lifecycle"
+```
+
+---
+
+### Task 6b: Image policy hardening and optional variant photos
+
+**Files:**
+- Modify: `functions/api/admin/uploads.ts`, `functions/_lib/db/catalogAdmin.ts`, `src/components/admin/photo.ts`, `src/components/admin/CatalogForms.tsx`, `src/components/builder/ProductCard.tsx`
+- Test: `test/worker/catalog.test.ts`
+
+**Interfaces:**
+- Produces: 1 MiB/JPEG-WebP upload enforcement; optional product, kit, and variant images; selected-variant photo with product-photo fallback.
+
+- [ ] **Step 1: Tighten server validation**
+
+Enforce the 1 MiB limit and JPEG/WebP signatures from Task 6. Reject PNG even when the signature is valid. Keep the admin-only check and R2 key generation; accept only `.jpg`, `.jpeg`, and `.webp` in image-key validation.
+
+- [ ] **Step 2: Optimize in the browser**
+
+`photo.ts` decodes the selected image, resizes it to at most 2000 px on the longest side, and re-encodes it as WebP before upload. If the result still exceeds 1 MiB, retry at lower quality and then reject with a clear error. Reject unsupported source types instead of silently uploading them.
+
+- [ ] **Step 3: Add optional entity images**
+
+`CatalogForms` accepts JPEG/WebP for products, kits, and each variant. Every image field is optional. A variant can be saved without a photo; when present, it is stored as the variant image key and previewed through `/api/images/<key>`.
+
+- [ ] **Step 4: Use the selected variant photo**
+
+`ProductCard` renders the selected variant's photo when it exists, falls back to the product photo, and finally to the first available variant photo. Do not assume a `.webp` sibling exists for a `.jpg` key; render the stored URL directly.
+
+- [ ] **Step 5: Run tests and commit**
+
+Run: `npx vitest run --config vitest.workers.config.ts test/worker/catalog.test.ts && npm test && npx astro check && npm run build`
+Expected: PASS.
+
+```bash
+git add functions/api/admin/uploads.ts functions/_lib/db/catalogAdmin.ts src/components/admin/photo.ts src/components/admin/CatalogForms.tsx src/components/builder/ProductCard.tsx test/worker/catalog.test.ts
+git commit -m "feat: enforce image limits and optional variant photos"
 ```
 
 ---
