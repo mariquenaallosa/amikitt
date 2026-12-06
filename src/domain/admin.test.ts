@@ -83,12 +83,13 @@ describe('order filtering and sorting', () => {
     expect(countByStatus(orders)).toEqual({ Pending: 2, Confirmed: 1, Assembled: 0, Delivered: 0, Cancelled: 0, Expired: 0 });
   });
 
-  it('flags only confirmed and assembled orders as reserved', () => {
+  it('flags pending, confirmed, and assembled orders as reserved', () => {
+    expect(isReserved(order('x', 'Pending'))).toBe(true);
     expect(isReserved(order('x', 'Confirmed'))).toBe(true);
     expect(isReserved(order('x', 'Assembled'))).toBe(true);
-    expect(isReserved(order('x', 'Pending'))).toBe(false);
     expect(isReserved(order('x', 'Delivered'))).toBe(false);
     expect(isReserved(order('x', 'Cancelled'))).toBe(false);
+    expect(isReserved(order('x', 'Expired'))).toBe(false);
   });
 });
 

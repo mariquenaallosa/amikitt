@@ -1,15 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   adjustStockAction,
   advanceOrderAction,
   cancelOrderAction,
   confirmOrderAction,
+  reassignOrderAction,
   saveKitAction,
   saveProductAction,
 } from './adminActions';
 import { LocalStorageRepository, type Seed, type StorageLike } from './repository';
 import { product, variant } from '../domain/fixtures';
-import type { Order, VariantAssignment } from '../domain';
+import type { Order } from '../domain';
 
 class MemoryStorage implements StorageLike {
   data = new Map<string, string>();
@@ -58,66 +59,48 @@ async function setup() {
   return repo;
 }
 
-const goodAssignments: Record<string, VariantAssignment[]> = {
-  balm: [
-    { variantId: 'balm-a', variantLabel: 'balm-a', quantity: 2, selectedBy: 'admin' },
-    { variantId: 'balm-b', variantLabel: 'balm-b', quantity: 1, selectedBy: 'admin' },
-  ],
-  cream: [{ variantId: 'cream-a', variantLabel: 'cream-a', quantity: 1, selectedBy: 'admin' }],
-};
+afterEach(() => vi.unstubAllGlobals());
 
-describe('order actions', () => {
-  it('confirms: saves order, products and reserve movements', async () => {
-    const repo = await setup();
-    const result = await confirmOrderAction(repo, 'o1', goodAssignments, NOW);
-    expect(result.ok).toBe(true);
-    expect((await repo.getOrder('o1'))?.status).toBe('Confirmed');
-    const balm = await repo.getProduct('balm');
-    expect(balm?.variants.map((v) => v.reserved)).toEqual([2, 1]);
-    const movements = await repo.listStockMovements();
-    expect(movements.map((m) => m.reason)).toEqual(['reserve', 'reserve', 'reserve']);
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('order actions (thin API clients)', () => {
+  it('posts status changes to the admin API', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ order: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await confirmOrderAction('o1')).toEqual({ ok: true, id: 'o1' });
+    expect(await cancelOrderAction('o1')).toEqual({ ok: true, id: 'o1' });
+    expect(await advanceOrderAction({ id: 'o1', status: 'Confirmed' })).toEqual({ ok: true, id: 'o1' });
+    expect(await advanceOrderAction({ id: 'o1', status: 'Assembled' })).toEqual({ ok: true, id: 'o1' });
+    expect(fetchMock.mock.calls.map((call) => [call[0], JSON.parse(call[1].body).status])).toEqual([
+      ['/api/admin/orders/o1/status', 'Confirmed'],
+      ['/api/admin/orders/o1/status', 'Cancelled'],
+      ['/api/admin/orders/o1/status', 'Assembled'],
+      ['/api/admin/orders/o1/status', 'Delivered'],
+    ]);
   });
 
-  it('shows a clear error and changes nothing when stock is short', async () => {
-    const repo = await setup();
-    const result = await confirmOrderAction(
-      repo,
-      'o1',
-      { ...goodAssignments, balm: [{ variantId: 'balm-b', variantLabel: 'balm-b', quantity: 3, selectedBy: 'admin' }] },
-      NOW,
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.message).toContain('Bálsamo');
-    expect((await repo.getOrder('o1'))?.status).toBe('Pending');
-    expect(await repo.listStockMovements()).toEqual([]);
+  it('refuses to advance orders that have no next step without calling the API', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await advanceOrderAction({ id: 'o1', status: 'Pending' })).toMatchObject({ ok: false, error: 'invalid_transition' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('reports an unknown order', async () => {
-    const repo = await setup();
-    const result = await confirmOrderAction(repo, 'zzz', goodAssignments, NOW);
-    expect(result).toMatchObject({ ok: false, error: 'order_not_found' });
+  it('turns API and network failures into Spanish messages', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'invalid_transition' }, 409)));
+    expect(await cancelOrderAction('o1')).toMatchObject({ ok: false, error: 'invalid_transition', message: expect.stringContaining('cambió de estado') });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'insufficient_stock' }, 409)));
+    expect(await reassignOrderAction('o1', [], 'k')).toMatchObject({ ok: false, error: 'insufficient_stock' });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    expect(await cancelOrderAction('o1')).toMatchObject({ ok: false, error: 'network' });
   });
 
-  it('assembles then delivers, lowering physical stock and releasing the reservation', async () => {
-    const repo = await setup();
-    await confirmOrderAction(repo, 'o1', goodAssignments, NOW);
-    expect((await advanceOrderAction(repo, 'o1', NOW)).ok).toBe(true);
-    expect((await repo.getOrder('o1'))?.status).toBe('Assembled');
-    expect((await advanceOrderAction(repo, 'o1', NOW)).ok).toBe(true);
-    const balm = await repo.getProduct('balm');
-    expect(balm?.variants.map((v) => [v.stock, v.reserved])).toEqual([[3, 0], [1, 0]]);
-    expect((await repo.listStockMovements()).filter((m) => m.reason === 'deliver')).toHaveLength(3);
-  });
-
-  it('cancels a confirmed order and releases the reservation; refuses after delivery', async () => {
-    const repo = await setup();
-    await confirmOrderAction(repo, 'o1', goodAssignments, NOW);
-    expect((await cancelOrderAction(repo, 'o1', NOW)).ok).toBe(true);
-    expect((await repo.getProduct('balm'))?.variants.map((v) => v.reserved)).toEqual([0, 0]);
-    expect((await repo.getOrder('o1'))?.status).toBe('Cancelled');
-    const again = await cancelOrderAction(repo, 'o1', NOW);
-    expect(again.ok).toBe(false);
+  it('sends reassignments with the idempotency key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ order: {}, replayed: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    await reassignOrderAction('o1', [{ variantId: 'v2', variantLabel: 'Menta', quantity: 2, selectedBy: 'admin' }], 'key-1');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/orders/o1/assignments');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ idempotencyKey: 'key-1', assignments: [{ variantId: 'v2', quantity: 2 }] });
   });
 });
 

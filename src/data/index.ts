@@ -5,3 +5,8 @@ import type { Repository } from './repository';
 export function createRepository(): Repository {
   return new ApiRepository('/api');
 }
+
+/** Admin repository: same API, but reads the full admin catalog. */
+export function createAdminRepository(): Repository & { invalidate(): void } {
+  return new ApiRepository('/api', true);
+}

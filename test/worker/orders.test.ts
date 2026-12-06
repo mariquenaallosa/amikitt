@@ -1,6 +1,11 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createOrder, type CheckoutInput } from '../../functions/_lib/db/orders';
+import { createPasswordVerifier } from '../../functions/_lib/auth/password';
+import { createOrder, reassignOrder, transitionOrder, type CheckoutInput } from '../../functions/_lib/db/orders';
+import { onRequestPost as login } from '../../functions/api/auth/login';
+import { onRequestGet as listOrdersApi } from '../../functions/api/admin/orders/index';
+import { onRequestPost as statusApi } from '../../functions/api/admin/orders/[id]/status';
+import { onRequestPost as assignmentsApi } from '../../functions/api/admin/orders/[id]/assignments';
 import { onRequestPost as postOrder } from '../../functions/api/orders/index';
 import { onRequestGet as getConfirmation } from '../../functions/api/orders/confirmation';
 import { buildOrderDraft } from '../../src/domain/orders';
@@ -235,5 +240,236 @@ describe('GET /api/orders/confirmation', () => {
     expect(order.total).toBe(1000);
     expect(order.items[0]).toMatchObject({ productName: 'Crema', unitPrice: 1000 });
     expect(order.items[0].assignments[0].variantLabel).toBe('Coco');
+  });
+});
+
+const T1 = new Date('2026-12-04T01:00:00Z');
+
+async function seedAdmin(): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO admin_users (id, username, password_scheme, password_salt, password_verifier, role, active, created_at, updated_at, password_changed_at)
+     VALUES ('u1', 'admin', 'hmac-sha256-v1', 's', 'v', 'admin', 1, '${TS}', '${TS}', '${TS}')`,
+  ).run();
+}
+
+async function newOrder(key: string, quantity = 1, variantId = 'v1'): Promise<string> {
+  const created = await createOrder(env.DB, checkoutInput({ idempotencyKey: key, quantity, variantId }));
+  if (!created.ok) throw new Error('seed order failed');
+  return created.order.id;
+}
+
+const movementIds = async () => (await env.DB.prepare(`SELECT id FROM stock_movements ORDER BY id`).all<{ id: string }>()).results.map((row) => row.id);
+
+describe('transitionOrder', () => {
+  it('releases the reservation on cancellation and never releases twice', async () => {
+    await seedCatalogForCheckout();
+    await seedAdmin();
+    const orderId = await newOrder('cancel-1');
+    expect(await transitionOrder(env.DB, orderId, 'Cancelled', 'u1', T1)).toMatchObject({ ok: true, order: { status: 'Cancelled', cancelledAt: T1.toISOString() } });
+    expect(await transitionOrder(env.DB, orderId, 'Cancelled', 'u1', new Date('2026-12-04T01:00:01Z'))).toEqual({ ok: false, code: 'invalid_transition' });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 0 });
+    expect(await movementIds()).toEqual([`release:${orderId}:v1`, `reserve:${orderId}:v1`]);
+    const events = await env.DB.prepare(`SELECT event_type, actor_user_id, payload_json FROM order_events WHERE order_id = ?`).bind(orderId).all<{ event_type: string; actor_user_id: string; payload_json: string }>();
+    expect(events.results).toHaveLength(1);
+    expect(events.results[0]).toMatchObject({ event_type: 'status_changed', actor_user_id: 'u1' });
+    expect(JSON.parse(events.results[0].payload_json)).toEqual({ from: 'Pending', to: 'Cancelled' });
+  });
+
+  it('walks Pending -> Confirmed -> Assembled -> Delivered and only Delivered moves physical stock', async () => {
+    await seedCatalogForCheckout();
+    await seedAdmin();
+    const orderId = await newOrder('deliver-1');
+    expect(await transitionOrder(env.DB, orderId, 'Confirmed', 'u1', T1)).toMatchObject({ ok: true });
+    expect(await transitionOrder(env.DB, orderId, 'Assembled', 'u1', T1)).toMatchObject({ ok: true });
+    expect(await movementIds()).toEqual([`reserve:${orderId}:v1`]);
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 1 });
+    expect(await transitionOrder(env.DB, orderId, 'Delivered', 'u1', T1)).toMatchObject({ ok: true, order: { status: 'Delivered', confirmedAt: T1.toISOString(), assembledAt: T1.toISOString(), deliveredAt: T1.toISOString() } });
+    expect(await stockOf('v1')).toEqual({ stock: 1, reserved: 0 });
+    expect(await movementIds()).toEqual([`deliver:${orderId}:v1`, `reserve:${orderId}:v1`]);
+    expect(await env.DB.prepare(`SELECT stock_delta, reserved_delta FROM stock_movements WHERE id = ?`).bind(`deliver:${orderId}:v1`).first()).toEqual({ stock_delta: -1, reserved_delta: -1 });
+  });
+
+  it('rejects transitions outside the allowed graph without touching stock', async () => {
+    await seedCatalogForCheckout();
+    await seedAdmin();
+    const orderId = await newOrder('graph-1');
+    for (const next of ['Assembled', 'Delivered', 'Pending'] as const) {
+      expect(await transitionOrder(env.DB, orderId, next, 'u1', T1)).toEqual({ ok: false, code: 'invalid_transition' });
+    }
+    await transitionOrder(env.DB, orderId, 'Confirmed', 'u1', T1);
+    expect(await transitionOrder(env.DB, orderId, 'Expired', 'u1', T1)).toEqual({ ok: false, code: 'invalid_transition' });
+    await transitionOrder(env.DB, orderId, 'Cancelled', 'u1', T1);
+    expect(await transitionOrder(env.DB, orderId, 'Confirmed', 'u1', T1)).toEqual({ ok: false, code: 'invalid_transition' });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 0 });
+    expect(await transitionOrder(env.DB, 'missing', 'Cancelled', 'u1', T1)).toEqual({ ok: false, code: 'not_found' });
+  });
+
+  it('expires a Pending order and releases its reservation once, with no actor', async () => {
+    await seedCatalogForCheckout();
+    const orderId = await newOrder('expire-1');
+    expect(await transitionOrder(env.DB, orderId, 'Expired', null, T1)).toMatchObject({ ok: true, order: { status: 'Expired' } });
+    expect(await transitionOrder(env.DB, orderId, 'Expired', null, T1)).toEqual({ ok: false, code: 'invalid_transition' });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 0 });
+    expect(await env.DB.prepare(`SELECT expired_at FROM orders WHERE id = ?`).bind(orderId).first()).toEqual({ expired_at: T1.toISOString() });
+  });
+
+  it('lets only one of two concurrent cancellations release stock', async () => {
+    await seedCatalogForCheckout();
+    await seedAdmin();
+    const orderId = await newOrder('concurrent-cancel');
+    const results = await Promise.all([transitionOrder(env.DB, orderId, 'Cancelled', 'u1', T1), transitionOrder(env.DB, orderId, 'Cancelled', 'u1', T1)]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 0 });
+  });
+});
+
+describe('reassignOrder', () => {
+  const to = (variantId: string, quantity = 1) => ({ variantId, variantLabel: 'x', quantity, selectedBy: 'admin' as const });
+
+  it('moves a reservation to another variant in one transaction', async () => {
+    await seedCatalogForCheckout();
+    await seedAdmin();
+    const orderId = await newOrder('reassign-1');
+    const result = await reassignOrder(env.DB, orderId, [to('v2')], 'u1', T1, 'req-1');
+    expect(result).toMatchObject({ ok: true, replayed: false });
+    expect((await env.DB.prepare(`SELECT id, stock, reserved FROM variants WHERE product_id = 'p1' ORDER BY id`).all()).results).toEqual([
+      { id: 'v1', stock: 2, reserved: 0 },
+      { id: 'v2', stock: 2, reserved: 1 },
+    ]);
+    expect((await env.DB.prepare(`SELECT variant_id, variant_label, quantity, selected_by FROM order_item_assignments`).all()).results).toEqual([
+      { variant_id: 'v2', variant_label: 'Menta', quantity: 1, selected_by: 'admin' },
+    ]);
+    const ids = await movementIds();
+    expect(ids.filter((id) => id.startsWith('reassign-release:'))).toHaveLength(1);
+    expect(ids.filter((id) => id.startsWith('reassign-reserve:'))).toHaveLength(1);
+    expect(ids.find((id) => id.startsWith('reassign-release:'))?.endsWith(':v1')).toBe(true);
+    expect(ids.find((id) => id.startsWith('reassign-reserve:'))?.endsWith(':v2')).toBe(true);
+  });
+
+  it('splits a line across variants and can reuse its own reserved units', async () => {
+    await seedCatalogForCheckout({ stock: 2 });
+    const orderId = await newOrder('reassign-split', 2);
+    expect(await reassignOrder(env.DB, orderId, [to('v1'), to('v2')], null, T1, 'req-split')).toMatchObject({ ok: true });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 1 });
+    expect(await stockOf('v2')).toEqual({ stock: 2, reserved: 1 });
+    expect(await reassignOrder(env.DB, orderId, [to('v1', 2)], null, T1, 'req-back')).toMatchObject({ ok: true });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 2 });
+    expect(await stockOf('v2')).toEqual({ stock: 2, reserved: 0 });
+  });
+
+  it('validates coverage, ownership and availability without changing anything', async () => {
+    await seedCatalogForCheckout();
+    const orderId = await newOrder('reassign-bad');
+    const before = JSON.stringify([await stockOf('v1'), await stockOf('v2'), await movementIds()]);
+    expect(await reassignOrder(env.DB, orderId, [to('v2', 2)], null, T1, 'a')).toEqual({ ok: false, code: 'quantity_mismatch' });
+    expect(await reassignOrder(env.DB, orderId, [], null, T1, 'b')).toEqual({ ok: false, code: 'quantity_mismatch' });
+    expect(await reassignOrder(env.DB, orderId, [to('v3')], null, T1, 'c')).toEqual({ ok: false, code: 'unknown_variant' });
+    expect(await reassignOrder(env.DB, orderId, [to('ghost')], null, T1, 'd')).toEqual({ ok: false, code: 'unknown_variant' });
+    expect(await reassignOrder(env.DB, orderId, [to('v2', 0)], null, T1, 'e')).toEqual({ ok: false, code: 'invalid_assignments' });
+    await env.DB.prepare(`UPDATE variants SET reserved = 2 WHERE id = 'v2'`).run();
+    expect(await reassignOrder(env.DB, orderId, [to('v2')], null, T1, 'f')).toEqual({ ok: false, code: 'insufficient_stock' });
+    expect(await reassignOrder(env.DB, 'missing', [to('v2')], null, T1, 'g')).toEqual({ ok: false, code: 'not_found' });
+    await env.DB.prepare(`UPDATE variants SET reserved = 0 WHERE id = 'v2'`).run();
+    expect(JSON.stringify([await stockOf('v1'), await stockOf('v2'), await movementIds()])).toBe(before);
+  });
+
+  it('is idempotent for a replayed request key', async () => {
+    await seedCatalogForCheckout();
+    await seedAdmin();
+    const orderId = await newOrder('reassign-idem');
+    expect(await reassignOrder(env.DB, orderId, [to('v2')], 'u1', T1, 'same-key')).toMatchObject({ ok: true, replayed: false });
+    expect(await reassignOrder(env.DB, orderId, [to('v2')], 'u1', T1, 'same-key')).toMatchObject({ ok: true, replayed: true });
+    expect(await stockOf('v1')).toEqual({ stock: 2, reserved: 0 });
+    expect(await stockOf('v2')).toEqual({ stock: 2, reserved: 1 });
+    expect((await movementIds()).filter((id) => id.startsWith('reassign-'))).toHaveLength(2);
+    expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM order_events WHERE event_type = 'assignments_changed'`).first<{ n: number }>())?.n).toBe(1);
+  });
+
+  it('refuses closed orders', async () => {
+    await seedCatalogForCheckout();
+    const orderId = await newOrder('reassign-closed');
+    await transitionOrder(env.DB, orderId, 'Cancelled', null, T1);
+    expect(await reassignOrder(env.DB, orderId, [to('v2')], null, T1, 'closed')).toEqual({ ok: false, code: 'invalid_status' });
+  });
+});
+
+describe('admin order API', () => {
+  async function adminCookie(): Promise<string> {
+    const verifier = await createPasswordVerifier('secret', env.SESSION_PEPPER);
+    await env.DB.prepare(
+      `INSERT INTO admin_users (id, username, password_scheme, password_salt, password_verifier, role, active, created_at, updated_at, password_changed_at)
+       VALUES ('u1', 'admin', ?, ?, ?, 'admin', 1, '${TS}', '${TS}', '${TS}')`,
+    ).bind(verifier.scheme, verifier.salt, verifier.verifier).run();
+    const response = await login({
+      request: new Request('https://amikit.test/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.9' }, body: JSON.stringify({ username: 'admin', password: 'secret' }) }),
+      env,
+    } as never);
+    return response.headers.get('Set-Cookie') ?? '';
+  }
+
+  const post = (url: string, cookie: string, body: unknown, headers: Record<string, string> = {}) =>
+    new Request(`https://amikit.test${url}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie, ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+  it('lists orders with items and assignments for admins only', async () => {
+    await seedCatalogForCheckout();
+    const orderId = await newOrder('api-list');
+    expect((await listOrdersApi({ request: new Request('https://amikit.test/api/admin/orders'), env } as never)).status).toBe(401);
+    const cookie = await adminCookie();
+    const response = await listOrdersApi({ request: new Request('https://amikit.test/api/admin/orders', { headers: { Cookie: cookie } }), env } as never);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const { orders } = await response.json() as { orders: { id: string; status: string; items: { productName: string; assignments: { variantLabel: string }[] }[] }[] };
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({ id: orderId, status: 'Pending' });
+    expect(orders[0].items[0]).toMatchObject({ productName: 'Crema', assignments: [{ variantLabel: 'Coco' }] });
+  });
+
+  it('maps status transitions to HTTP statuses', async () => {
+    await seedCatalogForCheckout();
+    const orderId = await newOrder('api-status');
+    const cookie = await adminCookie();
+    const call = async (id: string, body: unknown, c = cookie, headers?: Record<string, string>) => (await statusApi({ request: post(`/api/admin/orders/${id}/status`, c, body, headers), env, params: { id } } as never)).status;
+    expect(await call(orderId, { status: 'Confirmed' }, '')).toBe(401);
+    expect(await call(orderId, { status: 'Confirmed' }, cookie, { Origin: 'https://evil.example' })).toBe(403);
+    expect(await call(orderId, '{nope')).toBe(400);
+    expect(await call(orderId, { status: 'Pending' })).toBe(400);
+    expect(await call(orderId, { status: 'Bogus' })).toBe(400);
+    expect(await call('missing', { status: 'Confirmed' })).toBe(404);
+    expect(await call(orderId, { status: 'Delivered' })).toBe(409);
+    expect(await call(orderId, { status: 'Confirmed' })).toBe(200);
+    expect(await call(orderId, { status: 'Confirmed' })).toBe(409);
+    expect(await env.DB.prepare(`SELECT actor_user_id FROM order_events WHERE order_id = ?`).bind(orderId).first()).toEqual({ actor_user_id: 'u1' });
+  });
+
+  it('maps reassignment results to HTTP statuses and replays by idempotency key', async () => {
+    await seedCatalogForCheckout();
+    const orderId = await newOrder('api-assign');
+    const cookie = await adminCookie();
+    const call = async (id: string, body: unknown, c = cookie) => assignmentsApi({ request: post(`/api/admin/orders/${id}/assignments`, c, body), env, params: { id } } as never);
+    const ok = { idempotencyKey: 'client-key-1', assignments: [{ variantId: 'v2', quantity: 1 }] };
+    expect((await call(orderId, ok, '')).status).toBe(401);
+    expect((await call(orderId, '{nope')).status).toBe(400);
+    expect((await call(orderId, { assignments: ok.assignments })).status).toBe(400);
+    expect((await call(orderId, { ...ok, idempotencyKey: 'k2', assignments: [{ variantId: 'v2', quantity: 5 }] })).status).toBe(400);
+    expect((await call(orderId, { ...ok, idempotencyKey: 'k3', assignments: [{ variantId: 'v3', quantity: 1 }] })).status).toBe(400);
+    expect((await call('missing', ok)).status).toBe(404);
+    const first = await call(orderId, ok);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ replayed: false, order: { id: orderId, items: [{ assignments: [{ variantId: 'v2', selectedBy: 'admin' }] }] } });
+    const again = await call(orderId, ok);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ replayed: true });
+    await env.DB.prepare(`UPDATE variants SET reserved = stock WHERE id = 'v1'`).run();
+    expect((await call(orderId, { idempotencyKey: 'k4', assignments: [{ variantId: 'v1', quantity: 1 }] })).status).toBe(409);
+  });
+
+  it('does not leak internals on unexpected failures', async () => {
+    await seedCatalogForCheckout();
+    const orderId = await newOrder('api-500');
+    const cookie = await adminCookie();
+    await env.DB.exec('DROP TABLE order_events;');
+    const response = await statusApi({ request: post(`/api/admin/orders/${orderId}/status`, cookie, { status: 'Confirmed' }), env, params: { id: orderId } } as never);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: 'internal_error' });
   });
 });

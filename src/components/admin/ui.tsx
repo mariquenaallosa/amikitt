@@ -1,5 +1,5 @@
 import type { Order, OrderStatus } from '../../domain';
-import { ORDER_STATUS_LABEL } from '../../domain';
+import { isReserved, ORDER_STATUS_LABEL } from '../../domain';
 
 export function StatusBadge({ status }: { status: OrderStatus }) {
   return (
@@ -11,7 +11,7 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
 
 /** Marks orders that are holding stock. */
 export function ReservedTag({ order }: { order: Order }) {
-  if (order.status !== 'Confirmed' && order.status !== 'Assembled') return null;
+  if (!isReserved(order)) return null;
   return (
     <span className="ad-badge" data-tone="info">
       Reservado

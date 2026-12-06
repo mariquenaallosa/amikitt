@@ -22,7 +22,7 @@ function initialStatus(): OrderStatus | 'all' {
 }
 
 function Content() {
-  const { repo, data, reload } = useAdminData();
+  const { data, reload } = useAdminData();
   const [status, setStatus] = useState<OrderStatus | 'all'>('all');
   const [query, setQuery] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -74,6 +74,15 @@ function Content() {
 
       <Live notice={notice} />
 
+      {data.errors.orders && (
+        <div className="ad-alert" role="alert">
+          {data.errors.orders}{' '}
+          <button type="button" className="ad-btn" onClick={() => void reload()}>
+            Reintentar
+          </button>
+        </div>
+      )}
+
       {visible.length === 0 ? (
         <div className="ad-empty">
           <strong>{orders.length === 0 ? 'Todavía no hay pedidos.' : 'No hay pedidos con ese filtro.'}</strong>
@@ -106,7 +115,7 @@ function Content() {
             order={open}
             products={data.products}
             movements={data.movements}
-            repo={repo}
+            movementsError={data.errors.movements}
             onChanged={async (message) => {
               await reload();
               setNotice(message);

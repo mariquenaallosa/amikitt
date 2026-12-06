@@ -1,32 +1,11 @@
-import {
-  adjustStock,
-  advanceOrder,
-  buildKit,
-  buildProduct,
-  cancelOrder,
-  confirmOrder,
-  describeAdjustError,
-  describeOrderError,
-  normalizeAssignments,
-  validateKitForm,
-  validateProductForm,
-} from '../domain';
-import type {
-  AdjustMeta,
-  CatalogErrors,
-  KitFormValues,
-  Order,
-  OrderTransition,
-  Product,
-  ProductFormValues,
-  StockAdjustment,
-  VariantAssignment,
-} from '../domain';
+import { adjustStock, buildKit, buildProduct, describeAdjustError, validateKitForm, validateProductForm } from '../domain';
+import type { AdjustMeta, CatalogErrors, KitFormValues, Order, ProductFormValues, StockAdjustment, VariantAssignment } from '../domain';
+import { ApiError, apiSend } from './api';
 import type { Repository } from './repository';
 
 /*
- * Admin use cases. Each one re-reads the repository, runs the domain rule,
- * and only writes when the rule accepts. The UI never touches stock directly.
+ * Admin use cases. Order actions are thin API clients (the server owns the transitions and stock
+ * movements). Catalog and stock actions still read through the repository; stock moves in a later task.
  */
 
 export type ActionResult =
@@ -35,45 +14,54 @@ export type ActionResult =
 
 const ok = (id?: string): ActionResult => ({ ok: true, id });
 
-async function persistTransition(repo: Repository, transition: OrderTransition): Promise<void> {
-  if (!transition.ok) return;
-  await repo.saveOrder(transition.order);
-  await repo.saveProducts(transition.products);
-  if (transition.movements.length > 0) await repo.saveStockMovements(transition.movements);
-}
+const ORDER_ERRORS: Record<string, string> = {
+  not_found: 'No encontramos ese pedido. Actualizá la lista.',
+  invalid_transition: 'Ese pedido ya cambió de estado. Actualizá la lista para ver el estado actual.',
+  invalid_status: 'Este pedido ya está cerrado: no se pueden cambiar sus variantes.',
+  assignment_incomplete: 'Faltan variantes por asignar en este pedido.',
+  stock_conflict: 'El stock cambió mientras tanto. Actualizá y probá de nuevo.',
+  insufficient_stock: 'No hay stock suficiente de esas variantes.',
+  quantity_mismatch: 'Las cantidades repartidas tienen que sumar lo que pidió el cliente.',
+  unknown_variant: 'Una de las variantes no existe o no es de ese producto.',
+  invalid_assignments: 'Revisá las cantidades: tienen que ser enteros desde 1.',
+  unauthorized: 'Tu sesión venció. Volvé a ingresar.',
+};
 
-async function runTransition(
-  repo: Repository,
-  orderId: string,
-  run: (order: Order, products: Product[]) => OrderTransition,
-): Promise<ActionResult> {
-  const [order, products] = await Promise.all([repo.getOrder(orderId), repo.listProducts()]);
-  if (!order) return { ok: false, error: 'order_not_found', message: 'No encontramos ese pedido. Actualizá la lista.' };
-  const transition = run(order, products);
-  if (!transition.ok) {
-    return { ok: false, error: transition.error, message: describeOrderError(transition.error, transition.detail, products) };
+async function callOrderApi(path: string, payload: unknown, id: string): Promise<ActionResult> {
+  try {
+    await apiSend(path, 'POST', payload);
+    return ok(id);
+  } catch (error) {
+    if (error instanceof ApiError) {
+      return { ok: false, error: error.code, message: ORDER_ERRORS[error.code] ?? 'No pudimos completar la acción. Probá de nuevo.' };
+    }
+    return { ok: false, error: 'network', message: 'No hay conexión con el servidor. Revisá internet y probá de nuevo.' };
   }
-  await persistTransition(repo, transition);
-  return ok(order.id);
 }
 
-export function confirmOrderAction(
-  repo: Repository,
-  orderId: string,
-  assignments: Record<string, VariantAssignment[]>,
-  now: string,
-): Promise<ActionResult> {
-  const cleaned = Object.fromEntries(Object.entries(assignments).map(([id, list]) => [id, normalizeAssignments(list)]));
-  return runTransition(repo, orderId, (order, products) => confirmOrder(order, products, cleaned, now));
+/** Thin client for `POST /api/admin/orders/:id/status`; the server owns the rules and the stock movements. */
+export function setOrderStatusAction(orderId: string, status: 'Confirmed' | 'Assembled' | 'Delivered' | 'Cancelled'): Promise<ActionResult> {
+  return callOrderApi(`/api/admin/orders/${encodeURIComponent(orderId)}/status`, { status }, orderId);
 }
+
+export const confirmOrderAction = (orderId: string): Promise<ActionResult> => setOrderStatusAction(orderId, 'Confirmed');
 
 /** Confirmed -> Assembled -> Delivered. */
-export function advanceOrderAction(repo: Repository, orderId: string, now: string): Promise<ActionResult> {
-  return runTransition(repo, orderId, (order, products) => advanceOrder(order, products, now));
+export function advanceOrderAction(order: Pick<Order, 'id' | 'status'>): Promise<ActionResult> {
+  if (order.status === 'Confirmed') return setOrderStatusAction(order.id, 'Assembled');
+  if (order.status === 'Assembled') return setOrderStatusAction(order.id, 'Delivered');
+  return Promise.resolve({ ok: false, error: 'invalid_transition', message: ORDER_ERRORS.invalid_transition });
 }
 
-export function cancelOrderAction(repo: Repository, orderId: string, now: string): Promise<ActionResult> {
-  return runTransition(repo, orderId, (order, products) => cancelOrder(order, products, now));
+export const cancelOrderAction = (orderId: string): Promise<ActionResult> => setOrderStatusAction(orderId, 'Cancelled');
+
+/** `POST /api/admin/orders/:id/assignments`. The same idempotency key is safe to retry. */
+export function reassignOrderAction(orderId: string, assignments: VariantAssignment[], idempotencyKey: string): Promise<ActionResult> {
+  return callOrderApi(
+    `/api/admin/orders/${encodeURIComponent(orderId)}/assignments`,
+    { idempotencyKey, assignments: assignments.map((a) => ({ variantId: a.variantId, quantity: a.quantity })) },
+    orderId,
+  );
 }
 
 export async function adjustStockAction(

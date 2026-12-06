@@ -11,6 +11,8 @@ interface Catalog {
 /** One catalog request per page load, shared by every repository instance. */
 const catalogRequests = new Map<string, Promise<Catalog>>();
 
+const catalogKey = (base: string, admin: boolean): string => `${base}${admin ? '/admin' : ''}/catalog`;
+
 export function resetCatalogCache(): void {
   catalogRequests.clear();
 }
@@ -48,15 +50,25 @@ export class ApiRepository implements Repository {
   /** A kit waiting for its recipe: the admin actions save the kit, then its items. */
   private pendingKit: KitTemplate | null = null;
 
-  constructor(private readonly base: string) {}
+  /**
+   * `admin` reads `/api/admin/catalog` (inactive products and sold-out stock included) instead of the
+   * public catalog. Every write drops the cached catalog so the next read is fresh.
+   */
+  constructor(private readonly base: string, private readonly admin = false) {}
+
+  /** Forget the cached catalog; the next read fetches it again. */
+  invalidate(): void {
+    catalogRequests.delete(catalogKey(this.base, this.admin));
+  }
 
   private catalog(): Promise<Catalog> {
-    let request = catalogRequests.get(this.base);
+    const key = catalogKey(this.base, this.admin);
+    let request = catalogRequests.get(key);
     if (!request) {
-      request = apiFetch<Catalog>(`${this.base}/catalog`);
-      catalogRequests.set(this.base, request);
+      request = apiFetch<Catalog>(key);
+      catalogRequests.set(key, request);
       request.catch(() => {
-        if (catalogRequests.get(this.base) === request) catalogRequests.delete(this.base);
+        if (catalogRequests.get(key) === request) catalogRequests.delete(key);
       });
     }
     return request;
@@ -69,6 +81,7 @@ export class ApiRepository implements Repository {
     return (await this.catalog()).products.find((product) => product.id === id);
   }
   async saveProduct(product: Product) {
+    this.invalidate();
     const payload = productPayload(product);
     try {
       await apiSend(`${this.base}/admin/products/${encodeURIComponent(product.id)}`, 'PUT', payload);
@@ -95,6 +108,7 @@ export class ApiRepository implements Repository {
     return kitId ? items.filter((item) => item.kitId === kitId) : items;
   }
   async saveKitItems(kitId: string, items: KitTemplateItem[]) {
+    this.invalidate();
     const kit = this.pendingKit?.id === kitId ? this.pendingKit : undefined;
     this.pendingKit = null;
     if (!kit) throw new ApiError(400, 'kit_required', 'Guardá el kit antes de guardar su receta.');
@@ -110,16 +124,13 @@ export class ApiRepository implements Repository {
   async listOrders() {
     return (await apiFetch<{ orders: Order[] }>(`${this.base}/admin/orders`)).orders;
   }
+  /** There is no per-order admin route: the order comes from the list. */
   async getOrder(id: string) {
-    try {
-      return (await apiFetch<{ order: Order }>(`${this.base}/admin/orders/${encodeURIComponent(id)}`)).order;
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 404) return undefined;
-      throw error;
-    }
+    return (await this.listOrders()).find((order) => order.id === id);
   }
-  async saveOrder(order: Order) {
-    await apiSend(`${this.base}/admin/orders/${encodeURIComponent(order.id)}`, 'PUT', { order });
+  /** Orders change only through `POST /admin/orders/:id/status` and `/assignments`; see adminActions. */
+  async saveOrder(_order: Order): Promise<void> {
+    throw new ApiError(405, 'not_supported', 'Los pedidos se modifican con sus acciones: confirmar, armar, entregar, cancelar o cambiar variantes.');
   }
 
   async listStockMovements(variantId?: string) {
@@ -127,6 +138,7 @@ export class ApiRepository implements Repository {
     return (await apiFetch<{ movements: StockMovement[] }>(`${this.base}/admin/stock-movements${query}`)).movements;
   }
   async saveStockMovements(movements: StockMovement[]) {
+    this.invalidate();
     await apiSend(`${this.base}/admin/stock-movements`, 'POST', { movements });
   }
 
@@ -142,7 +154,7 @@ export interface CheckoutRequest {
   customer: CustomerInput;
 }
 
-/** `POST /api/orders` (public checkout). The server reserves nothing until the team confirms. */
+/** `POST /api/orders` (public checkout). The server reserves stock immediately and expires the order after 24 hours. */
 export function submitCheckout(base: string, request: CheckoutRequest): Promise<{ order: Order; confirmationToken: string | null; replayed: boolean }> {
   return apiSend(`${base}/orders`, 'POST', request);
 }

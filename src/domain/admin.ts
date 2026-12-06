@@ -60,9 +60,9 @@ export function countByStatus(orders: Order[]): Record<OrderStatus, number> {
   return counts;
 }
 
-/** True while the order holds a stock reservation. */
+/** True while the order holds a stock reservation. Checkout reserves while the order is Pending. */
 export function isReserved(order: Order): boolean {
-  return order.status === 'Confirmed' || order.status === 'Assembled';
+  return order.status === 'Pending' || order.status === 'Confirmed' || order.status === 'Assembled';
 }
 
 /* --------------------------------------------------------------- low stock */
