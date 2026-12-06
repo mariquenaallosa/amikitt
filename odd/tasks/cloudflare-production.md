@@ -35,6 +35,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - Public catalog and checkout return explicit errors while maintenance is on. No silent fallback to seeds or memory.
 - Dynamic kit detail uses a client-rendered `/kits/<id>` route plus `public/_redirects`; no Astro SSR adapter is required.
 - Cron expiration runs in a separate Worker that calls `POST /api/internal/expire` with a shared `CRON_SECRET`; D1 remains bound only to Pages.
+- No custom domain will be used. The site stays on `amikit.pages.dev`; public images stay on the existing `/api/images/<key>` Pages Function with the R2 bucket private. Do not add an R2 custom domain or Cloudflare Images URL transformations, which require a zone. Each image request consumes the shared Workers free quota, so keep `Cache-Control: public, max-age=31536000, immutable`, use immutable keys, and optimize images in the admin browser before upload instead of adding a runtime image-optimization Function.
 
 ## TDD and verification
 
