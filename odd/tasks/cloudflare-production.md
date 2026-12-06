@@ -56,11 +56,11 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T4 review is approved and acknowledged under lineage `review-4c2d764b71ed45d3`; authority is burned. Eight blockers were resolved in the bounded correction; six non-blocking warnings remain for later hardening.
 - T5 assessment is `medium` risk and `review_due: false` (`under_budget`, 251 changed lines); no review was started.
 - T6 assessment is `medium` risk and `review_due: false` (`under_budget`, 737 changed lines); no review was started. The change exceeds the 400-line delivery budget and contains noted deviations, so the PR strategy must be decided before the first PR.
-- **Delivery strategy:** `ask-on-risk`.
+- **Delivery strategy:** `single-pr` with maintainer-approved `size:exception` (2026-12-06).
 - **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
-- **400-line budget risk:** high. Chained PRs are recommended.
-- **Decision needed before apply:** yes. Choose chained PRs or maintainer-approved `size:exception` before the first implementation commit if the first slice exceeds the budget.
-- **Chain strategy:** pending. Ask before creating the first PR if chained delivery is selected.
+- **400-line budget risk:** high. The maintainer explicitly accepted one large PR despite the budget.
+- **Decision needed before apply:** resolved. One PR is accepted with `size:exception`; review depth is expected to be lower than a chained delivery.
+- **Chain strategy:** not applicable.
 - Slice boundaries below are provisional and must be re-estimated from work-unit commits. Split a slice further rather than exceeding the review budget.
 
 ## Task checklist
@@ -101,17 +101,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 
 | Slice | Tasks | Approx. lines | Notes |
 |---|---|---|---|
-| PR 1 | T1 | ~500 | Runtime, schema, triggers, Worker test harness |
-| PR 2 | T2 | ~440 | Domain alignment; over budget, split or request exception |
-| PR 3 | T3 + T4 | ~650 | Auth primitives, routes, and user management; split |
-| PR 4 | T5 | ~250 | Public catalog and images |
-| PR 5 | T6 | ~740 | R2 uploads and catalog lifecycle; over budget, split before PR |
-| PR 6 | T7 | ~500 | Browser API repository and public UI; split if needed |
-| PR 7 | T8 | ~400 | Checkout transaction and confirmation |
-| PR 8 | T9 + T10 | ~500 | Admin orders and stock; likely split |
-| PR 9 | T11 | ~150 | Expiration Worker |
-| PR 10 | T12 | ~300 | Maintenance and reset |
-| PR 11 | T13 | ~250 | E2E and runbook |
+| PR 1 | T1–T13 | ~4,000 | Single PR; maintainer-approved `size:exception`, review depth is reduced |
 
 ## Acceptance criteria
 
@@ -141,11 +131,12 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T5 deviation: the catalog read uses one `db.batch()` of four statements (products, variants, kits, kit_items) instead of three because recipe rows are a separate read; `getPublicKit` returns `{ kit, items, availability }`.
 - T6 committed at `2283c99 feat: add R2 uploads and safe catalog lifecycle` (11 files, 737 changed lines). Verified: `npx vitest run --config vitest.workers.config.ts test/worker/catalog.test.ts` (24 tests), `npm test` (213 unit + 41 Worker tests), `npx astro check` (0 errors, 14 hints), `npm run build` passed; `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
 - T6 deviations: `CatalogPage.tsx` was not modified because it still drives the legacy repository until T7; product forms keep `/api/images/<key>` and `imageKeyFromUrl()` is exported for T7; kit forms have no photo field; new variants insert stock 0 plus a `load` movement; PATCH/DELETE for kits and image cleanup on update were added beyond the plan. Residual risk: product deactivation and variant upsert are separate D1 batches, so a variant UNIQUE conflict can leave the product deactivated.
+- Delivery decision: the maintainer chose one PR and explicitly approved `size:exception` on 2026-12-06. `single-pr` is now the recorded strategy; the ~4,000-line combined diff will be reviewed as one PR.
 - Remaining risk: T1 and T2 native review authority is not cleared. Resolve the review boundary before treating either commit as review-approved.
 
 ## Next step
 
-1. Choose the chain strategy (`stacked-to-main` or `feature-branch-chain`) before creating the first PR; T6 alone is over the 400-line delivery budget.
-2. Start T7 (browser API repository and dynamic public UI) as the next work-unit commit.
-3. Keep the T2 transitional legacy-`localStorage` risk visible until T7 removes the browser repository.
-4. Address the T4/T6 non-blocking warnings and residual risks during later hardening or when touching the affected files.
+1. Start T7 (browser API repository and dynamic public UI) as the next work-unit commit.
+2. Keep the T2 transitional legacy-`localStorage` risk visible until T7 removes the browser repository.
+3. Address the T4/T6 non-blocking warnings and residual risks during later hardening or when touching the affected files.
+4. Prepare the single PR after T13, with the approved `size:exception` recorded.
