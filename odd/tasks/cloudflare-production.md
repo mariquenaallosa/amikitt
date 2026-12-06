@@ -36,6 +36,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - Dynamic kit detail uses a client-rendered `/kits/<id>` route plus `public/_redirects`; no Astro SSR adapter is required.
 - Cron expiration runs in a separate Worker that calls `POST /api/internal/expire` with a shared `CRON_SECRET`; D1 remains bound only to Pages.
 - No custom domain will be used. The site stays on `amikit.pages.dev`; public images stay on the existing `/api/images/<key>` Pages Function with the R2 bucket private. Do not add an R2 custom domain or Cloudflare Images URL transformations, which require a zone. Each image request consumes the shared Workers free quota, so keep `Cache-Control: public, max-age=31536000, immutable`, use immutable keys, and optimize images in the admin browser before upload instead of adding a runtime image-optimization Function.
+- Image upload policy: maximum 1 MiB, JPEG and WebP only; PNG is rejected. Variant images are optional: when a variant has a photo, the selected variant shows it; otherwise the product photo is the fallback. Enforce magic bytes and dimensions server-side, and add a per-admin upload rate limit plus one image per product/variant/kit.
 
 ## TDD and verification
 
@@ -57,6 +58,7 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T4 review is approved and acknowledged under lineage `review-4c2d764b71ed45d3`; authority is burned. Eight blockers were resolved in the bounded correction; six non-blocking warnings remain for later hardening.
 - T5 assessment is `medium` risk and `review_due: false` (`under_budget`, 251 changed lines); no review was started.
 - T6 assessment is `medium` risk and `review_due: false` (`under_budget`, 737 changed lines); no review was started. The change exceeds the 400-line delivery budget and contains noted deviations, so the PR strategy must be decided before the first PR.
+- T7 assessment is `medium` risk and `review_due: false` (`under_budget`, 3,117 changed lines, base `eabe3da`); no review was started. The single-PR `size:exception` covers the delivery budget.
 - **Delivery strategy:** `single-pr` with maintainer-approved `size:exception` (2026-12-06).
 - **Forecast authored changed lines:** approximately 3,950 additions plus deletions, excluding generated files. This is a planning estimate, not a hard gate.
 - **400-line budget risk:** high. The maintainer explicitly accepted one large PR despite the budget.
@@ -90,7 +92,8 @@ Shared inventory, private administration, atomic reservations, and operational r
 - [x] **T4** Implement login/logout/session, admin middleware, user management, and superadmin bootstrap. Commits `725aab3` and `c0d4766`; native review approved and acknowledged.
 - [x] **T5** Implement public catalog reads, image serving, no-store catalog responses, and maintenance checks. Commit `79f5b36`; assessment `medium`/`under_budget`, no review due.
 - [x] **T6** Implement R2 uploads, admin catalog CRUD, history guards, and admin image upload UI. Commit `2283c99`; assessment `medium`/`under_budget`, no review due; over the 400-line PR budget.
-- [ ] **T7** Replace seed/localStorage reads with `ApiRepository` and dynamic public components.
+- [ ] **T6b** Tighten uploads to 1 MiB and JPEG/WebP only, and add optional variant-image upload with selected-variant photo fallback.
+- [x] **T7** Replace seed/localStorage reads with `ApiRepository` and dynamic public components. Commit `b712eae`; assessment `medium`/`under_budget`, no review due.
 - [ ] **T8** Implement atomic checkout, idempotency, confirmation tokens, and snapshots.
 - [ ] **T9** Implement admin order transitions, reservation release/delivery, and variant reassignment.
 - [ ] **T10** Implement idempotent stock adjustments through D1 movements.
@@ -132,12 +135,16 @@ Shared inventory, private administration, atomic reservations, and operational r
 - T5 deviation: the catalog read uses one `db.batch()` of four statements (products, variants, kits, kit_items) instead of three because recipe rows are a separate read; `getPublicKit` returns `{ kit, items, availability }`.
 - T6 committed at `2283c99 feat: add R2 uploads and safe catalog lifecycle` (11 files, 737 changed lines). Verified: `npx vitest run --config vitest.workers.config.ts test/worker/catalog.test.ts` (24 tests), `npm test` (213 unit + 41 Worker tests), `npx astro check` (0 errors, 14 hints), `npm run build` passed; `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
 - T6 deviations: `CatalogPage.tsx` was not modified because it still drives the legacy repository until T7; product forms keep `/api/images/<key>` and `imageKeyFromUrl()` is exported for T7; kit forms have no photo field; new variants insert stock 0 plus a `load` movement; PATCH/DELETE for kits and image cleanup on update were added beyond the plan. Residual risk: product deactivation and variant upsert are separate D1 batches, so a variant UNIQUE conflict can leave the product deactivated.
+- T7 committed at `b712eae feat: load the public store from the production API` (21 files, 3,117 changed lines). Verified by the worker: `src/data/apiRepository.test.ts` (8 tests), `npm test` (222 unit + 41 Worker tests), `npx astro check` (0 errors, 13 hints), `npm run build` passed; `git status` clean. Assessment: `medium` risk, `review_due: false` (`under_budget`), so no review was started.
+- T7 deviations: added shared `catalog.css` and `parts.tsx`; used `client:only="react"` for kit routes to avoid redirect hydration mismatch; invented later client endpoint shapes for orders, stock movements, and reset; known gaps include the catalog hiding sold-out products for kit recipe lines and the same legacy `localStorage` data as T2.
+- T6b pending: tighten uploads to 1 MiB/JPEG/WebP and add optional variant-image upload with selected-variant photo fallback. Current T6 still accepts 5 MiB and PNG, and `ProductCard` falls back to the first variant photo rather than the selected one.
 - Delivery decision: the maintainer chose one PR and explicitly approved `size:exception` on 2026-12-06. `single-pr` is now the recorded strategy; the ~4,000-line combined diff will be reviewed as one PR.
 - Remaining risk: T1 and T2 native review authority is not cleared. Resolve the review boundary before treating either commit as review-approved.
 
 ## Next step
 
-1. Start T7 (browser API repository and dynamic public UI) as the next work-unit commit.
-2. Keep the T2 transitional legacy-`localStorage` risk visible until T7 removes the browser repository.
-3. Address the T4/T6 non-blocking warnings and residual risks during later hardening or when touching the affected files.
-4. Prepare the single PR after T13, with the approved `size:exception` recorded.
+1. Start T8 (atomic checkout, idempotency, confirmation tokens, and snapshots) as the next work-unit commit.
+2. Apply T6b image-upload hardening before the final PR or when touching the admin/public image UI.
+3. Keep the T2 transitional legacy-`localStorage` risk visible until the remaining browser repository paths are removed.
+4. Address the T4/T6/T7 non-blocking warnings and residual risks during later hardening or when touching the affected files.
+5. Prepare the single PR after T13, with the approved `size:exception` recorded.
