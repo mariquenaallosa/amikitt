@@ -81,6 +81,18 @@ describe('superadmin maintenance and reset', () => {
     expect((await env.DB.prepare(`SELECT COUNT(*) AS count FROM admin_sessions WHERE user_id = 'superadmin-1'`).first<{ count: number }>())?.count).toBe(1);
   });
 
+  it('does not let a second valid reset revoke the authorizing session', async () => {
+    await seedUser('superadmin-1', 'super', 'superadmin');
+    await seedBusinessData();
+    await env.DB.prepare(`UPDATE app_state SET value = 'on' WHERE key = 'maintenance_mode'`).run();
+    const firstHash = await sessionHash('superadmin-1');
+    const secondHash = await sessionHash('superadmin-1');
+
+    await expect(resetTestData(env.DB, env.IMAGES, 'superadmin-1', firstHash, NOW)).resolves.toEqual({ ok: true });
+    await expect(resetTestData(env.DB, env.IMAGES, 'superadmin-1', secondHash, NOW)).resolves.toEqual({ ok: false, code: 'invalid_credentials' });
+    expect((await env.DB.prepare(`SELECT token_hash FROM admin_sessions`).all()).results).toHaveLength(1);
+  });
+
   it('queues image cleanup when R2 deletion fails', async () => {
     await seedUser('superadmin-1', 'super', 'superadmin');
     await seedBusinessData();
@@ -91,6 +103,18 @@ describe('superadmin maintenance and reset', () => {
     expect(images.delete).toHaveBeenCalledWith(['kits/k1.webp', 'products/p1.webp', 'products/v1.webp']);
     expect((await env.DB.prepare(`SELECT key FROM r2_cleanup_queue ORDER BY key`).all()).results).toEqual([
       { key: 'kits/k1.webp' }, { key: 'products/p1.webp' }, { key: 'products/v1.webp' },
+    ]);
+  });
+
+  it('records successful image cleanup before the catalog rows are forgotten', async () => {
+    await seedUser('superadmin-1', 'super', 'superadmin');
+    await seedBusinessData();
+    await env.DB.prepare(`UPDATE app_state SET value = 'on' WHERE key = 'maintenance_mode'`).run();
+    const images = { delete: vi.fn().mockResolvedValue(undefined) };
+
+    await expect(resetTestData(env.DB, images, 'superadmin-1', await sessionHash('superadmin-1'), NOW)).resolves.toEqual({ ok: true });
+    expect((await env.DB.prepare(`SELECT key, deleted_at FROM r2_cleanup_queue ORDER BY key`).all()).results).toEqual([
+      { key: 'kits/k1.webp', deleted_at: NOW.toISOString() }, { key: 'products/p1.webp', deleted_at: NOW.toISOString() }, { key: 'products/v1.webp', deleted_at: NOW.toISOString() },
     ]);
   });
 

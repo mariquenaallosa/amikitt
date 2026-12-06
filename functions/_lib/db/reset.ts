@@ -26,32 +26,36 @@ export async function resetTestData(db: Database, images: Images, actorId: strin
   ).all<{ key: string }>()).results.map(({ key }) => key);
   const timestamp = now.toISOString();
 
-  const activeMaintenance = `EXISTS (SELECT 1 FROM app_state WHERE key = 'maintenance_mode' AND value = 'on')`;
+  const resetAllowed = `EXISTS (SELECT 1 FROM app_state WHERE key = 'maintenance_mode' AND value = 'on')
+    AND EXISTS (SELECT 1 FROM admin_sessions WHERE token_hash = ?)`;
   const results = await db.batch([
-    db.prepare(`DELETE FROM order_item_assignments WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM order_items WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM order_events WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM stock_movements WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM orders WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM kit_items WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM kits WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM variants WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM products WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM auth_attempts WHERE ${activeMaintenance}`),
-    db.prepare(`DELETE FROM admin_sessions WHERE token_hash <> ? AND ${activeMaintenance}`).bind(currentSessionHash),
-    db.prepare(`DELETE FROM admin_users WHERE id <> ? AND ${activeMaintenance}`).bind(actorId),
-    db.prepare(`DELETE FROM cron_runs WHERE ${activeMaintenance}`),
-    db.prepare(`INSERT INTO maintenance_events (id, actor_user_id, action, detail_json, created_at) SELECT ?, ?, 'test_data_reset', NULL, ? WHERE ${activeMaintenance}`).bind(crypto.randomUUID(), actorId, timestamp),
+    ...keys.map((key) => db.prepare(`INSERT OR IGNORE INTO r2_cleanup_queue (key, created_at) SELECT ?, ? WHERE ${resetAllowed}`).bind(key, timestamp, currentSessionHash)),
+    db.prepare(`DELETE FROM order_item_assignments WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM order_items WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM order_events WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM stock_movements WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM orders WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM kit_items WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM kits WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM variants WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM products WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM auth_attempts WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`DELETE FROM admin_sessions WHERE token_hash <> ? AND ${resetAllowed}`).bind(currentSessionHash, currentSessionHash),
+    db.prepare(`DELETE FROM admin_users WHERE id <> ? AND ${resetAllowed}`).bind(actorId, currentSessionHash),
+    db.prepare(`DELETE FROM cron_runs WHERE ${resetAllowed}`).bind(currentSessionHash),
+    db.prepare(`INSERT INTO maintenance_events (id, actor_user_id, action, detail_json, created_at) SELECT ?, ?, 'test_data_reset', NULL, ? WHERE ${resetAllowed}`).bind(crypto.randomUUID(), actorId, timestamp, currentSessionHash),
   ]);
-  if ((results.at(-1)?.meta?.changes ?? 0) !== 1) return { ok: false, code: 'maintenance_required' };
+  if ((results.at(-1)?.meta?.changes ?? 0) !== 1) {
+    const session = await db.prepare(`SELECT 1 FROM admin_sessions WHERE token_hash = ?`).bind(currentSessionHash).first();
+    return { ok: false, code: session ? 'maintenance_required' : 'invalid_credentials' };
+  }
 
   if (keys.length === 0) return { ok: true };
   try {
     await images.delete(keys);
+    await db.batch(keys.map((key) => db.prepare(`UPDATE r2_cleanup_queue SET deleted_at = ? WHERE key = ?`).bind(timestamp, key)));
   } catch {
-    await db.batch(keys.map((key) => db.prepare(
-      `INSERT OR IGNORE INTO r2_cleanup_queue (key, created_at) VALUES (?, ?)`,
-    ).bind(key, timestamp)));
+    // Queue rows were committed with the reset, so a failed external deletion remains recoverable.
   }
   return { ok: true };
 }
