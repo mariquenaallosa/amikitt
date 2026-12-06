@@ -1,5 +1,5 @@
 import type { Env } from '../../../_lib/env';
-import { activeSuperadminCount, findUserById, updateAdminUser, type AdminRole } from '../../../_lib/db/users';
+import { findUserById, updateAdminUser, type AdminRole } from '../../../_lib/db/users';
 import { requireSuperadmin } from '../_middleware';
 import { jsonError, jsonOk, readJson } from '../../../_lib/http';
 
@@ -13,9 +13,8 @@ export const onRequestPatch = async ({ params, request, env }: { params: { id: s
     const role = body.role;
     const active = typeof body.active === 'boolean' ? Number(body.active) : undefined;
     if ((role && !['admin', 'superadmin'].includes(role)) || (body.username !== undefined && !username)) return jsonError(400, 'invalid_user');
-    const removesLastSuperadmin = user.role === 'superadmin' && user.active === 1 && (role === 'admin' || active === 0);
-    if (removesLastSuperadmin && await activeSuperadminCount(env.DB) <= 1) return jsonError(409, 'last_superadmin');
-    await updateAdminUser(env.DB, user.id, { username, role, active, now: new Date().toISOString() });
+    const changed = await updateAdminUser(env.DB, user.id, { username, role, active, now: new Date().toISOString() });
+    if (changed === 0) return jsonError(409, 'last_superadmin');
     const updated = await findUserById(env.DB, user.id);
     return jsonOk({ user: updated });
   } catch (error) {

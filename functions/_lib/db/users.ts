@@ -35,11 +35,6 @@ export async function listAdminUsers(db: Database): Promise<AdminUser[]> {
   return result.results;
 }
 
-export async function activeSuperadminCount(db: Database): Promise<number> {
-  const row = await db.prepare(`SELECT COUNT(*) AS count FROM admin_users WHERE role = 'superadmin' AND active = 1`).first<{ count: number }>();
-  return row?.count ?? 0;
-}
-
 export async function insertAdminUser(db: Database, input: LoginUser): Promise<void> {
   await db.prepare(
     `INSERT INTO admin_users (id, username, password_scheme, password_salt, password_verifier, role, active, created_at, updated_at, password_changed_at)
@@ -47,11 +42,23 @@ export async function insertAdminUser(db: Database, input: LoginUser): Promise<v
   ).bind(input.id, input.username, input.password_scheme, input.password_salt, input.password_verifier, input.role, input.active, input.created_at, input.updated_at, input.updated_at).run();
 }
 
-export async function updateAdminUser(db: Database, id: string, input: { username?: string; role?: AdminRole; active?: number; now: string }): Promise<void> {
-  const user = await findUserById(db, id);
-  if (!user) return;
-  await db.prepare(`UPDATE admin_users SET username = ?, role = ?, active = ?, updated_at = ? WHERE id = ?`)
-    .bind(input.username ?? user.username, input.role ?? user.role, input.active ?? user.active, input.now, id).run();
+/**
+ * Applies only the provided fields in one statement. The last-active-superadmin
+ * guard lives in the WHERE clause so the check and the write are atomic.
+ * Resolves to the number of rows changed (0 when missing or guarded).
+ */
+export async function updateAdminUser(db: Database, id: string, input: { username?: string; role?: AdminRole; active?: number; now: string }): Promise<number> {
+  const result = await db.prepare(
+    `UPDATE admin_users
+        SET username = COALESCE(?1, username), role = COALESCE(?2, role), active = COALESCE(?3, active), updated_at = ?4
+      WHERE id = ?5
+        AND NOT (
+          role = 'superadmin' AND active = 1
+          AND (COALESCE(?2, role) <> 'superadmin' OR COALESCE(?3, active) <> 1)
+          AND (SELECT COUNT(*) FROM admin_users WHERE role = 'superadmin' AND active = 1) <= 1
+        )`,
+  ).bind(input.username ?? null, input.role ?? null, input.active ?? null, input.now, id).run() as { meta?: { changes?: number } };
+  return result.meta?.changes ?? 0;
 }
 
 export async function updatePassword(db: Database, id: string, input: { scheme: string; salt: string; verifier: string; now: string }): Promise<void> {

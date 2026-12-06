@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { assertSameOrigin } from '../../functions/_lib/http';
+import { updateAdminUser } from '../../functions/_lib/db/users';
 import { createPasswordVerifier, verifyPassword } from '../../functions/_lib/auth/password';
 import { createSession, readSession, revokeSession, sessionCookie } from '../../functions/_lib/auth/session';
 import { clearLoginFailures, consumeLoginAttempt, recordLoginFailure } from '../../functions/_lib/auth/rateLimit';
@@ -210,5 +211,28 @@ describe('auth routes and user management', () => {
     const { cookie } = await loginAs('super');
     const response = await updateUser({ params: { id: 'super' }, request: new Request('https://amikit.test/api/admin/users/super', { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ active: false }) }), env } as never);
     expect(response.status).toBe(409);
+  });
+
+  it('keeps one active superadmin when two superadmins deactivate each other concurrently', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'two', username: 'two', role: 'superadmin' });
+    const { cookie: oneCookie } = await loginAs('one');
+    const { cookie: twoCookie } = await loginAs('two');
+    const patch = (id: string, cookie: string) => updateUser({ params: { id }, request: new Request(`https://amikit.test/api/admin/users/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ active: false }) }), env } as never);
+    const statuses = (await Promise.all([patch('two', oneCookie), patch('one', twoCookie)])).map((response) => response.status).sort();
+    expect(statuses).toEqual([200, 409]);
+    const row = await env.DB.prepare(`SELECT COUNT(*) AS count FROM admin_users WHERE role = 'superadmin' AND active = 1`).first<{ count: number }>();
+    expect(row?.count).toBe(1);
+  });
+
+  it('applies only the requested fields so concurrent edits do not undo each other', async () => {
+    await seedAuthUser({ id: 'super', username: 'super', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    await Promise.all([
+      updateAdminUser(env.DB, 'staff', { username: 'renamed', now: NOW.toISOString() }),
+      updateAdminUser(env.DB, 'staff', { active: 0, now: NOW.toISOString() }),
+    ]);
+    const row = await env.DB.prepare(`SELECT username, active FROM admin_users WHERE id = 'staff'`).first<{ username: string; active: number }>();
+    expect(row).toEqual({ username: 'renamed', active: 0 });
   });
 });
