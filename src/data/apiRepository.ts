@@ -143,7 +143,7 @@ export interface CheckoutRequest {
 }
 
 /** `POST /api/orders` (public checkout). The server reserves nothing until the team confirms. */
-export function submitCheckout(base: string, request: CheckoutRequest): Promise<{ order: Order; confirmationToken: string }> {
+export function submitCheckout(base: string, request: CheckoutRequest): Promise<{ order: Order; confirmationToken: string | null; replayed: boolean }> {
   return apiSend(`${base}/orders`, 'POST', request);
 }
 

@@ -1,19 +1,15 @@
-import {
-  aggregateLines,
-  createCustomOrder,
-  createKitOrder,
-  findShortages,
-  generateOrderCode,
-} from '../domain';
+import { findShortages } from '../domain';
 import type { CustomKitLine, CustomerInput, Order, Shortage } from '../domain';
+import { ApiError } from './api';
+import { submitCheckout } from './apiRepository';
 import { clearDraft, getDraft } from './draft';
 import type { Repository, StorageLike } from './repository';
 
 export type OrderSource = { type: 'kit'; kitId: string } | { type: 'custom' };
 
 export type PlaceOrderResult =
-  | { ok: true; order: Order }
-  | { ok: false; reason: 'kit_not_found' | 'empty_draft' }
+  | { ok: true; order: Order; confirmationToken: string | null; replayed: boolean }
+  | { ok: false; reason: 'kit_not_found' | 'empty_draft' | 'maintenance' }
   | { ok: false; reason: 'shortage'; shortages: Shortage[] };
 
 export interface PlaceOrderParams {
@@ -21,8 +17,8 @@ export interface PlaceOrderParams {
   storage: StorageLike | null;
   source: OrderSource;
   input: CustomerInput;
-  now?: Date;
-  random?: () => number;
+  /** API base; the production site always uses `/api`. */
+  apiBase?: string;
 }
 
 /** Normalizes what a customer typed or a link carried: trimmed and upper-case. */
@@ -30,55 +26,81 @@ export function normalizeCode(code: string): string {
   return code.trim().toUpperCase();
 }
 
-export async function findOrderByCode(repo: Repository, code: string): Promise<Order | undefined> {
-  const wanted = normalizeCode(code);
-  if (!wanted) return undefined;
-  return (await repo.listOrders()).find((order) => order.code === wanted);
+export const CHECKOUT_KEY = 'amikit:v1:checkout-key';
+
+/** One key per checkout attempt, kept across retries so a lost response never creates a second order. */
+export function checkoutKey(storage: StorageLike | null): string {
+  try {
+    const saved = storage?.getItem(CHECKOUT_KEY);
+    if (saved) return saved;
+  } catch {
+    // Storage blocked: fall through to a fresh key.
+  }
+  const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `checkout-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  try {
+    storage?.setItem(CHECKOUT_KEY, key);
+  } catch {
+    // The key still works for this attempt.
+  }
+  return key;
 }
 
-async function freshCode(repo: Repository, random: () => number): Promise<string> {
-  const taken = new Set((await repo.listOrders()).map((order) => order.code));
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const code = generateOrderCode(random);
-    if (!taken.has(code)) return code;
+function forgetCheckoutKey(storage: StorageLike | null): void {
+  try {
+    storage?.removeItem(CHECKOUT_KEY);
+  } catch {
+    // Nothing to clean up if storage is blocked.
   }
-  throw new Error('Could not generate a free order code');
+}
+
+/** Draft lines merged per product, keeping the variant the customer chose. */
+function draftLines(storage: StorageLike | null): CustomKitLine[] {
+  const merged = new Map<string, CustomKitLine>();
+  for (const line of getDraft(storage)?.lines ?? []) {
+    if (!Number.isInteger(line.quantity) || line.quantity <= 0) continue;
+    const current = merged.get(line.productId);
+    merged.set(line.productId, { productId: line.productId, quantity: (current?.quantity ?? 0) + line.quantity, variantId: line.variantId ?? current?.variantId });
+  }
+  return [...merged.values()];
 }
 
 /**
- * Creates the order exactly as the business rules say: Pending, no stock
- * reserved, no variant chosen. Stock is re-read from the repository right
- * before saving, so a sold-out product blocks the order instead of slipping in.
+ * Sends the order to the server, which re-checks stock and reserves it atomically. There is no local
+ * fallback: unexpected failures are thrown as ApiError so the page can say what went wrong.
  * A custom order also clears the draft; a pre-designed kit leaves it alone.
  */
 export async function placeOrder(params: PlaceOrderParams): Promise<PlaceOrderResult> {
-  const { repo, storage, source, input, now = new Date(), random = Math.random } = params;
-  const products = await repo.listProducts();
+  const { repo, storage, source, input, apiBase = '/api' } = params;
 
   let lines: CustomKitLine[];
-  let build: (code: string) => Order;
-  const meta = (code: string) => ({ id: `ord-${code}`, code, now: now.toISOString() });
-
   if (source.type === 'kit') {
     const kit = await repo.getKit(source.kitId);
     if (!kit || !kit.active) return { ok: false, reason: 'kit_not_found' };
-    const recipe = await repo.listKitItems(kit.id);
-    lines = recipe.map((r) => ({ productId: r.productId, quantity: r.quantity }));
-    build = (code) => createKitOrder(kit, recipe, products, input, meta(code));
+    lines = (await repo.listKitItems(kit.id)).map((item) => ({ productId: item.productId, quantity: item.quantity }));
   } else {
-    lines = aggregateLines(getDraft(storage)?.lines ?? []);
+    lines = draftLines(storage);
     if (lines.length === 0) return { ok: false, reason: 'empty_draft' };
-    const merged = lines;
-    build = (code) => createCustomOrder(merged, products, input, meta(code));
   }
 
-  const shortages = findShortages(lines, products);
-  if (shortages.length > 0) return { ok: false, reason: 'shortage', shortages };
+  let created;
+  try {
+    created = await submitCheckout(apiBase, { idempotencyKey: checkoutKey(storage), source, lines, customer: input });
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.code === 'maintenance') return { ok: false, reason: 'maintenance' };
+    if (error.code === 'unknown_kit') return { ok: false, reason: 'kit_not_found' };
+    if (error.code === 'unknown_product') return { ok: false, reason: 'empty_draft' };
+    if (error.code === 'insufficient_stock') {
+      const shortages = findShortages(lines, await repo.listProducts());
+      if (shortages.length > 0) return { ok: false, reason: 'shortage', shortages };
+    }
+    throw error;
+  }
 
-  const order = build(await freshCode(repo, random));
-  await repo.saveOrder(order);
+  // The order exists now: the next checkout starts with a fresh key and a custom box is emptied.
+  forgetCheckoutKey(storage);
   if (source.type === 'custom') clearDraft(storage);
-  return { ok: true, order };
+  return { ok: true, order: created.order, confirmationToken: created.confirmationToken, replayed: created.replayed };
 }
 
 /** Prefix of the per-order flag that remembers WhatsApp was already opened for it. */
