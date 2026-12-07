@@ -3,5 +3,27 @@
   "name": "amikit",
   "pages_build_output_dir": "./dist",
   "compatibility_date": "2026-11-30",
-  "compatibility_flags": ["nodejs_compat"]
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "amikit-db",
+      "database_id": "9973aa95-38e1-4d2b-b41d-12bc095ef573",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "amikit-images" }],
+  "env": {
+    "preview": {
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "amikit-db-preview",
+          "database_id": "a7a42ed7-fa47-4f00-9a2a-324a4ccd9d4f",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "amikit-images-preview" }]
+    }
+  }
 }

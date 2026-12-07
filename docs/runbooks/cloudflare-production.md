@@ -12,7 +12,7 @@ Use this runbook to provision, deploy, recover, and verify AmiKit without puttin
 
 ### 1. Create isolated resources and bindings
 
-Create one D1 database and R2 bucket for production, plus separate D1 and R2 resources for preview. Bind each Pages environment with the same names:
+Create one D1 database and R2 bucket for production, plus separate D1 and R2 resources for preview. Bindings are declared in `wrangler.jsonc` (top level is production, `env.preview` is preview), which is the source of truth: do not configure them in the Cloudflare dashboard. Put each created D1 `database_id` in that file. The two environments use the same binding names:
 
 | Pages environment | D1 binding | R2 binding | Resource rule |
 | --- | --- | --- | --- |
