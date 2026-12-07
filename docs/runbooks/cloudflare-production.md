@@ -74,7 +74,7 @@ After confirming `APP_URL` is the production Pages URL, deploy the scheduled exp
 npx wrangler deploy --config workers/expiration/wrangler.jsonc
 ```
 
-The Worker runs every 15 minutes and calls the Pages expiration endpoint with `CRON_SECRET`.
+The Worker runs once a day at 02:59 UTC (23:59 Argentina) and calls the Pages expiration endpoint with `CRON_SECRET`.
 
 ## Backup and restore
 
