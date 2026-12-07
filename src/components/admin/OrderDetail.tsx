@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { advanceOrderAction, cancelOrderAction, confirmOrderAction } from '../../data/adminActions';
-import type { Repository } from '../../data/repository';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { advanceOrderAction, cancelOrderAction, confirmOrderAction, reassignOrderAction } from '../../data/adminActions';
 import {
   availableStock,
   describeAssignmentIssue,
   formatARS,
-  isReserved,
   movementRows,
   parseWhole,
   suggestAssignments,
@@ -18,16 +16,20 @@ import type { Notice } from './ui';
 
 const PAYMENT_LABEL = { transfer: 'Transferencia', cash: 'Efectivo' } as const;
 
+/** Orders hold their stock from checkout until they are delivered, cancelled or expired. */
+const holdsStock = (order: Order): boolean => order.status === 'Pending' || order.status === 'Confirmed' || order.status === 'Assembled';
+
 interface Props {
   order: Order;
   products: Product[];
   movements: StockMovement[];
-  repo: Repository;
+  /** Why the stock history could not be loaded, if it could not. */
+  movementsError?: string;
   onChanged: (notice: Notice) => Promise<void>;
   onClose: () => void;
 }
 
-export function OrderDetail({ order, products, movements, repo, onChanged, onClose }: Props) {
+export function OrderDetail({ order, products, movements, movementsError, onChanged, onClose }: Props) {
   const [assigning, setAssigning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -37,14 +39,6 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
   useEffect(() => {
     if (error) errorRef.current?.focus();
   }, [error]);
-
-  const variantLabel = (variantId: string): string => {
-    for (const p of products) {
-      const v = p.variants.find((x) => x.id === variantId);
-      if (v) return v.label;
-    }
-    return variantId;
-  };
 
   const run = async (action: () => ReturnType<typeof advanceOrderAction>, success: string) => {
     setBusy(true);
@@ -71,7 +65,6 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
       : order.status === 'Assembled'
         ? { label: 'Marcar como entregado', done: `Pedido ${order.code} entregado. El stock bajó y se liberó la reserva.` }
         : null;
-  const frozen = order.status !== 'Pending' && order.status !== 'Cancelled' && order.confirmedAt;
 
   return (
     <>
@@ -135,7 +128,7 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
                 <span>{item.productName}</span>
                 <span className="num">{item.unitPrice > 0 ? formatARS(item.unitPrice * item.quantity) : ''}</span>
                 {item.assignments && item.assignments.length > 0 && (
-                  <span className="sub">{item.assignments.map((a) => `${variantLabel(a.variantId)} ×${a.quantity}`).join(', ')}</span>
+                  <span className="sub">{item.assignments.map((a) => `${a.variantLabel} ×${a.quantity}`).join(', ')}</span>
                 )}
               </li>
             ))}
@@ -145,13 +138,7 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
             <span className="num">{formatARS(order.total)}</span>
           </p>
           <p className="ad-hint">
-            {frozen
-              ? `Precios fijados al confirmar (${formatDateTime(order.confirmedAt!)}). Si cambian después, este pedido no se modifica.`
-              : order.status === 'Pending'
-                ? order.kind === 'kit'
-                  ? 'Precio fijo del kit. Los precios por producto se fijan al confirmar.'
-                  : 'Total estimado con los precios de hoy. Se fija al confirmar.'
-                : 'Pedido cancelado.'}
+            Precios fijados cuando el cliente hizo el pedido. Si el catálogo cambia después, este pedido no se modifica.
           </p>
         </section>
 
@@ -161,7 +148,7 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
           </div>
         )}
 
-        {assigning && order.status === 'Pending' ? (
+        {assigning && holdsStock(order) ? (
           <AssignmentStep
             order={order}
             products={products}
@@ -170,11 +157,8 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
               setAssigning(false);
               setError('');
             }}
-            onSubmit={(assignments) =>
-              run(
-                () => confirmOrderAction(repo, order.id, assignments, new Date().toISOString()),
-                `Pedido ${order.code} confirmado. Se reservó el stock y se fijaron los precios.`,
-              )
+            onSubmit={(assignments, key) =>
+              run(() => reassignOrderAction(order.id, Object.values(assignments).flat(), key), `Pedido ${order.code}: variantes actualizadas.`)
             }
             onInvalid={setError}
           />
@@ -183,8 +167,22 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
             <h3 id="actions-title">Acciones</h3>
             {order.status === 'Pending' && (
               <div className="ad-actions">
-                <button type="button" className="ad-btn" data-kind="primary" onClick={() => setAssigning(true)}>
-                  Validar y confirmar
+                <button
+                  type="button"
+                  className="ad-btn"
+                  data-kind="primary"
+                  disabled={busy}
+                  aria-busy={busy || undefined}
+                  onClick={() => run(() => confirmOrderAction(order.id), `Pedido ${order.code} confirmado.`)}
+                >
+                  Confirmar pedido
+                </button>
+              </div>
+            )}
+            {holdsStock(order) && (
+              <div className="ad-actions">
+                <button type="button" className="ad-btn" onClick={() => setAssigning(true)}>
+                  Cambiar variantes
                 </button>
               </div>
             )}
@@ -196,13 +194,13 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
                   data-kind="primary"
                   disabled={busy}
                   aria-busy={busy || undefined}
-                  onClick={() => run(() => advanceOrderAction(repo, order.id, new Date().toISOString()), nextAction.done)}
+                  onClick={() => run(() => advanceOrderAction(order), nextAction.done)}
                 >
                   {nextAction.label}
                 </button>
               </div>
             )}
-            {(order.status === 'Pending' || isReserved(order)) && (
+            {holdsStock(order) && (
               <div className="ad-actions">
                 <button type="button" className="ad-btn" data-kind="danger" onClick={() => setConfirmCancel(true)}>
                   Cancelar pedido
@@ -217,8 +215,12 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
 
         <section className="sheet-section" aria-labelledby="mov-title">
           <h3 id="mov-title">Movimientos de stock de este pedido</h3>
-          {history.length === 0 ? (
-            <p className="ad-hint">Todavía no movió stock. Se reserva al confirmar.</p>
+          {movementsError ? (
+            <p className="ad-alert" role="alert">
+              {movementsError}
+            </p>
+          ) : history.length === 0 ? (
+            <p className="ad-hint">Todavía no movió stock.</p>
           ) : (
             <ul className="ad-lines">
               {history.map((row) => (
@@ -247,18 +249,14 @@ export function OrderDetail({ order, products, movements, repo, onChanged, onClo
         onClose={() => setConfirmCancel(false)}
         onConfirm={async () => {
           const done = await run(
-            () => cancelOrderAction(repo, order.id, new Date().toISOString()),
-            isReserved(order)
-              ? `Pedido ${order.code} cancelado. Se liberó el stock reservado.`
-              : `Pedido ${order.code} cancelado.`,
+            () => cancelOrderAction(order.id),
+            `Pedido ${order.code} cancelado. Se liberó el stock reservado.`,
           );
           if (done) setConfirmCancel(false);
         }}
       >
         <p>
-          {isReserved(order)
-            ? 'Se libera el stock que estaba reservado para este pedido. No se puede deshacer.'
-            : 'Este pedido todavía no reservó stock. No se puede deshacer.'}
+          Se libera el stock que estaba reservado para este pedido. No se puede deshacer.
         </p>
       </ConfirmDialog>
     </>
@@ -270,11 +268,22 @@ interface StepProps {
   products: Product[];
   busy: boolean;
   onBack: () => void;
-  onSubmit: (assignments: Record<string, VariantAssignment[]>) => Promise<boolean>;
+  /** `key` identifies this exact payload: retrying it can never reserve twice. */
+  onSubmit: (assignments: Record<string, VariantAssignment[]>, key: string) => Promise<boolean>;
   onInvalid: (message: string) => void;
 }
 
 type Draft = Record<string, Record<string, string>>;
+
+/** Starts from what the order already reserves. */
+function currentDraft(items: OrderItem[]): Draft {
+  const draft: Draft = {};
+  for (const item of items) {
+    draft[item.productId] = {};
+    for (const a of item.assignments ?? []) draft[item.productId]![a.variantId] = String(a.quantity);
+  }
+  return draft;
+}
 
 function suggestDraft(items: OrderItem[], products: Product[]): Draft {
   const draft: Draft = {};
@@ -289,15 +298,29 @@ function suggestDraft(items: OrderItem[], products: Product[]): Draft {
   return draft;
 }
 
-function toAssignments(row: Record<string, string> | undefined): VariantAssignment[] {
-  return Object.entries(row ?? {})
-    .map(([variantId, text]) => ({ variantId, quantity: text.trim() === '' ? 0 : parseWhole(text) }))
-    .filter((a) => a.quantity !== 0);
+/** The order's own reservation is available to itself, so give those units back before checking stock. */
+function releaseOwnStock(products: Product[], order: Order): Product[] {
+  const own = new Map<string, number>();
+  for (const item of order.items) for (const a of item.assignments ?? []) own.set(a.variantId, (own.get(a.variantId) ?? 0) + a.quantity);
+  return products.map((p) => ({ ...p, variants: p.variants.map((v) => ({ ...v, reserved: Math.max(0, v.reserved - (own.get(v.id) ?? 0)) })) }));
 }
 
-function AssignmentStep({ order, products, busy, onBack, onSubmit, onInvalid }: StepProps) {
-  const [draft, setDraft] = useState<Draft>(() => suggestDraft(order.items, products));
+function toAssignments(row: Record<string, string> | undefined, product: Product): VariantAssignment[] {
+  return Object.entries(row ?? {})
+    .map(([variantId, text]) => ({
+      variantId,
+      variantLabel: product.variants.find((variant) => variant.id === variantId)?.label ?? variantId,
+      quantity: text.trim() === '' ? 0 : parseWhole(text),
+      selectedBy: 'admin' as const,
+    }))
+    .filter((assignment) => assignment.quantity !== 0);
+}
+
+function AssignmentStep({ order, products: liveProducts, busy, onBack, onSubmit, onInvalid }: StepProps) {
+  const products = useMemo(() => releaseOwnStock(liveProducts, order), [liveProducts, order]);
+  const [draft, setDraft] = useState<Draft>(() => currentDraft(order.items));
   const heading = useRef<HTMLHeadingElement>(null);
+  const request = useRef<{ payload: string; key: string } | null>(null);
 
   useEffect(() => heading.current?.focus(), []);
 
@@ -310,27 +333,30 @@ function AssignmentStep({ order, products, busy, onBack, onSubmit, onInvalid }: 
         problems.push(`${item.productName}: el producto ya no está en el catálogo.`);
         continue;
       }
-      const list = toAssignments(draft[item.productId]);
+      const list = toAssignments(draft[item.productId], product);
       result[item.productId] = list;
       for (const issue of validateAssignment(item.quantity, product, list)) {
         problems.push(describeAssignmentIssue(issue, product));
       }
     }
     if (problems.length > 0) {
-      onInvalid(`No se puede confirmar todavía. ${problems.join(' ')}`);
+      onInvalid(`No se puede guardar todavía. ${problems.join(' ')}`);
       return;
     }
-    await onSubmit(result);
+    // A new key per distinct payload; resubmitting the same one after a lost response reuses it.
+    const payload = JSON.stringify(result);
+    if (request.current?.payload !== payload) request.current = { payload, key: crypto.randomUUID() };
+    await onSubmit(result, request.current.key);
   };
 
   return (
     <section className="sheet-section" aria-labelledby="assign-title">
       <h3 id="assign-title" tabIndex={-1} ref={heading}>
-        Elegí las variantes de cada producto
+        Cambiá las variantes de cada producto
       </h3>
       <p className="ad-hint">
-        Repartí la cantidad pedida entre las variantes que hay en stock. Podés dividirla. Al confirmar se reserva ese stock y se
-        fijan los precios.
+        Repartí la cantidad pedida entre las variantes que hay en stock. Podés dividirla. Al guardar se libera la reserva anterior y se
+        reserva la nueva.
       </p>
 
       {order.items.map((item) => {
@@ -343,7 +369,7 @@ function AssignmentStep({ order, products, busy, onBack, onSubmit, onInvalid }: 
           );
         }
         const available = product.variants.filter((v) => availableStock(v) > 0);
-        const list = toAssignments(draft[item.productId]);
+        const list = toAssignments(draft[item.productId], product);
         const issues = validateAssignment(item.quantity, product, list);
         const assigned = list.reduce((sum, a) => sum + (Number.isFinite(a.quantity) ? a.quantity : 0), 0);
         const ok = issues.length === 0;
@@ -396,7 +422,7 @@ function AssignmentStep({ order, products, busy, onBack, onSubmit, onInvalid }: 
 
       <div className="ad-actions">
         <button type="button" className="ad-btn" data-kind="primary" onClick={submit} disabled={busy} aria-busy={busy || undefined}>
-          Confirmar y reservar stock
+          Guardar variantes
         </button>
         <button type="button" className="ad-btn" onClick={onBack} disabled={busy}>
           Volver

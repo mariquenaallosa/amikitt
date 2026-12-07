@@ -3,57 +3,8 @@ import Base from '../layouts/Base.astro';
 import KitPhoto from '../components/KitPhoto.astro';
 import InstagramIcon from '../components/InstagramIcon.astro';
 import Sticker from '../components/ui/Sticker.astro';
-import PriceLabel from '../components/ui/PriceLabel.astro';
 import WaveDivider from '../components/ui/WaveDivider.astro';
-import { seed } from '../data/seed';
-import { formatARS, startingPriceBySize, kitRecipe } from '../domain';
-
-const sizes = startingPriceBySize(seed.kits, { activeOnly: true }).map((entry) => {
-  const kit = seed.kits.find((k) => k.active && k.size === entry.size);
-  const products = kit ? kitRecipe(kit.id, seed.kitItems, seed.products).length : 0;
-  return { ...entry, products };
-});
-const cheapest = Math.min(...seed.kits.filter((k) => k.active).map((k) => k.price));
-
-interface SizeConfig {
-  sticker: string;
-  stickerVariant: 'lime' | 'yellow' | 'red' | 'ink';
-  stickerTilt: number;
-  tagline: string;
-  description: string;
-  highlight: boolean;
-  cta: string;
-}
-
-const sizeConfig: Record<string, SizeConfig> = {
-  Mini: {
-    sticker: 'Ideal para agradecer',
-    stickerVariant: 'yellow',
-    stickerTilt: -2,
-    tagline: 'Compacto y ágil',
-    description: 'El detalle perfecto para dar las gracias, un mimo express o celebrar un momento cercano.',
-    highlight: false,
-    cta: 'Ver opciones Mini',
-  },
-  Medio: {
-    sticker: 'El favorito',
-    stickerVariant: 'lime',
-    stickerTilt: 2,
-    tagline: 'Equilibrio y variedad',
-    description: 'La combinación más elegida: rutina de cuidado diario con una cuidada selección de productos.',
-    highlight: true,
-    cta: 'Ver opciones Medio',
-  },
-  Premium: {
-    sticker: 'Para sorprender',
-    stickerVariant: 'yellow',
-    stickerTilt: -1.5,
-    tagline: 'Abundante y exclusivo',
-    description: 'Nuestra experiencia de cuidado personal más completa y curada, pensada para ocasiones memorables.',
-    highlight: false,
-    cta: 'Ver opciones Premium',
-  },
-};
+import PublicHomeKits from '../components/catalog/PublicHomeKits';
 
 const strip = [
   {
@@ -130,9 +81,7 @@ const steps = [
             sizes="(min-width: 64rem) 26rem, 70vw"
           />
           <div class="hero-sticker-pos">
-            <Sticker variant="lime" tilt={10} class="hero-sticker">
-              <span>desde</span> {formatARS(cheapest)}
-            </Sticker>
+            <PublicHomeKits client:only="react" part="cheapest" />
           </div>
         </div>
       </div>
@@ -152,76 +101,7 @@ const steps = [
         </p>
       </div>
 
-      <div class="cards-grid">
-        {
-          sizes.map((s) => {
-            const config = sizeConfig[s.size] || {
-              sticker: 'Especial',
-              stickerVariant: 'lime' as const,
-              stickerTilt: 0,
-              tagline: 'Cuidado y sorpresa',
-              description: 'Armado especial para regalar.',
-              highlight: false,
-              cta: 'Ver opciones',
-            };
-
-            return (
-              <article
-                class:list={[
-                  'kit-card',
-                  `card-${s.size.toLowerCase()}`,
-                  { 'is-featured': config.highlight },
-                ]}
-              >
-                <div class="card-header">
-                  <Sticker
-                    variant={config.stickerVariant}
-                    tilt={config.stickerTilt}
-                    class="card-sticker"
-                  >
-                    {config.sticker}
-                  </Sticker>
-                  {config.highlight && <span class="highlight-chip">El más elegido</span>}
-                </div>
-
-                <div class="card-main">
-                  <h3 class="card-title">{s.size}</h3>
-                  <p class="card-tagline">{config.tagline}</p>
-                  <p class="card-desc">{config.description}</p>
-                </div>
-
-                <div class="card-details">
-                  <div class="card-products-badge">
-                    <span class="sparkle-icon" aria-hidden="true">✦</span>
-                    <span>Desde <strong>{s.products} productos</strong> seleccionados</span>
-                  </div>
-                  <div class="card-price-box">
-                    <PriceLabel
-                      price={s.price}
-                      prefix="desde"
-                      size={config.highlight ? 'lg' : 'md'}
-                      variant={config.highlight ? 'lime' : 'ink'}
-                    />
-                  </div>
-                </div>
-
-                <div class="card-footer">
-                  <a
-                    href={`/kits#${s.size.toLowerCase()}`}
-                    class:list={[
-                      'card-action-btn',
-                      config.highlight ? 'btn btn-primary' : 'btn btn-card',
-                    ]}
-                  >
-                    <span>{config.cta}</span>
-                    <span aria-hidden="true">→</span>
-                  </a>
-                </div>
-              </article>
-            );
-          })
-        }
-      </div>
+      <PublicHomeKits client:only="react" part="cards" />
 
       <p class="fine-print">
         Precios en pesos argentinos. Los confirmamos por WhatsApp al armar tu pedido según disponibilidad de stock.
@@ -475,7 +355,7 @@ const steps = [
     bottom: 2.25rem;
     z-index: 2;
   }
-  .hero-sticker {
+  :global(.hero-sticker) {
     display: grid !important;
     place-items: center;
     width: 5.5rem;
@@ -487,7 +367,7 @@ const steps = [
     text-align: center;
     box-shadow: var(--shadow-md) !important;
   }
-  .hero-sticker span {
+  :global(.hero-sticker span) {
     font-size: var(--text-xs);
     display: block;
     font-weight: 600;
@@ -528,12 +408,12 @@ const steps = [
   .sizes {
     padding-bottom: var(--space-4);
   }
-  .cards-grid {
+  :global(.cards-grid) {
     display: grid;
     gap: var(--space-5);
     margin-top: var(--space-6);
   }
-  .kit-card {
+  :global(.kit-card) {
     background: #ffffff;
     border-radius: var(--radius-md);
     padding: var(--space-5);
@@ -546,40 +426,40 @@ const steps = [
       transform var(--duration) var(--ease-out),
       box-shadow var(--duration) var(--ease-out);
   }
-  .card-header {
+  :global(.card-header) {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
   }
-  .card-main {
+  :global(.card-main) {
     display: grid;
     gap: var(--space-1);
   }
-  .card-title {
+  :global(.card-title) {
     font-size: var(--text-2xl);
     color: var(--ink-deep);
     line-height: 1;
   }
-  .card-tagline {
+  :global(.card-tagline) {
     font-family: var(--font-heading);
     font-weight: 700;
     font-size: var(--text-sm);
     color: var(--blue-600);
   }
-  .card-desc {
+  :global(.card-desc) {
     font-size: var(--text-sm);
     color: var(--n-700);
     line-height: 1.45;
   }
-  .card-details {
+  :global(.card-details) {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
     padding-top: var(--space-3);
     border-top: 1px dashed var(--paper-border);
   }
-  .card-products-badge {
+  :global(.card-products-badge) {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -591,50 +471,50 @@ const steps = [
     border: 1px solid var(--paper-border);
     width: fit-content;
   }
-  .sparkle-icon {
+  :global(.sparkle-icon) {
     color: var(--box-yellow-600);
     font-weight: 800;
   }
-  .card-price-box {
+  :global(.card-price-box) {
     display: flex;
     align-items: center;
   }
-  .card-footer {
+  :global(.card-footer) {
     padding-top: var(--space-2);
   }
-  .card-action-btn {
+  :global(.card-action-btn) {
     width: 100%;
     min-height: 2.85rem;
     font-size: var(--text-base);
   }
-  .btn-card {
+  :global(.btn-card) {
     background: var(--ink-deep);
     color: var(--lime);
     border: 2px solid transparent;
   }
-  .btn-card:hover {
+  :global(.btn-card):hover {
     background: var(--ink);
     color: #ffffff;
     transform: translateY(-2px);
   }
 
   /* Specific Card Treatments */
-  .card-mini {
+  :global(.card-mini) {
     border: 1.5px solid var(--paper-border);
   }
-  .card-mini:hover {
+  :global(.card-mini):hover {
     box-shadow: var(--shadow-md);
     transform: translateY(-2px);
   }
 
-  .card-medio {
+  :global(.card-medio) {
     border: 2.5px solid var(--blue);
     border-radius: var(--radius-lg);
     padding: var(--space-6) var(--space-5);
     box-shadow: var(--shadow-md);
     position: relative;
   }
-  .highlight-chip {
+  :global(.highlight-chip) {
     font-family: var(--font-heading);
     font-weight: 800;
     font-size: var(--text-xs);
@@ -646,11 +526,11 @@ const steps = [
     letter-spacing: 0.04em;
   }
 
-  .card-premium {
+  :global(.card-premium) {
     border: 1.5px solid var(--paper-border);
     padding: var(--space-6) var(--space-5);
   }
-  .card-premium:hover {
+  :global(.card-premium):hover {
     box-shadow: var(--shadow-md);
     transform: translateY(-2px);
   }
@@ -972,15 +852,15 @@ const steps = [
       width: min(100%, 22rem);
     }
 
-    .cards-grid {
+    :global(.cards-grid) {
       grid-template-columns: repeat(3, 1fr);
       align-items: stretch;
       gap: var(--space-4);
     }
-    .card-medio {
+    :global(.card-medio) {
       transform: translateY(-0.5rem);
     }
-    .card-medio:hover {
+    :global(.card-medio):hover {
       transform: translateY(-0.75rem);
     }
 
@@ -1009,7 +889,7 @@ const steps = [
   }
 
   @media (min-width: 64rem) {
-    .cards-grid {
+    :global(.cards-grid) {
       gap: var(--space-5);
     }
     .polaroid-strip {
@@ -1028,13 +908,13 @@ const steps = [
      ========================================================================== */
   @media (prefers-reduced-motion: reduce) {
     .hero-photo,
-    .hero-sticker,
-    .card-mini,
-    .card-medio,
-    .card-premium,
+    :global(.hero-sticker),
+    :global(.card-mini),
+    :global(.card-medio),
+    :global(.card-premium),
     .polaroid-card,
     .btn,
-    .btn-card:hover {
+    :global(.btn-card):hover {
       animation: none !important;
       transform: none !important;
       transition: none !important;

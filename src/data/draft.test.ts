@@ -113,4 +113,10 @@ describe('draft storage', () => {
     expect(() => setDraft(broken, { lines: [{ productId: 'a', quantity: 1 }] })).not.toThrow();
     expect(() => clearDraft(broken)).not.toThrow();
   });
+
+  it('keeps the chosen variant of a line', () => {
+    const storage = new MemoryStorage();
+    setDraft(storage, { lines: [{ productId: 'p1', quantity: 2, variantId: 'v1' }, { productId: 'p2', quantity: 1 }] }, now);
+    expect(getDraft(storage)?.lines).toEqual([{ productId: 'p1', quantity: 2, variantId: 'v1' }, { productId: 'p2', quantity: 1 }]);
+  });
 });

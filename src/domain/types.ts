@@ -10,7 +10,6 @@ export interface Variant {
   stock: number;
   /** Units promised to confirmed orders that have not left yet. */
   reserved: number;
-  price: Money;
 }
 
 export interface Product {
@@ -19,6 +18,7 @@ export interface Product {
   description?: string;
   /** Optional, unused today; kept ready for future categories. */
   category?: string;
+  price: Money;
   active: boolean;
   /** True while the item is not confirmed by the client; the UI labels it "Ejemplo". */
   example?: boolean;
@@ -51,15 +51,18 @@ export type OrderStatus =
   | 'Confirmed'
   | 'Assembled'
   | 'Delivered'
-  | 'Cancelled';
+  | 'Cancelled'
+  | 'Expired';
 
 export type Fulfillment = 'pickup' | 'delivery';
 export type PaymentMethod = 'transfer' | 'cash';
 
-/** A concrete variant chosen by the team to fill part of an order item. */
+/** A concrete variant chosen by the customer, system, or team to fill part of an order item. */
 export interface VariantAssignment {
   variantId: string;
+  variantLabel: string;
   quantity: number;
+  selectedBy: 'customer' | 'system' | 'admin';
 }
 
 export interface OrderItem {
@@ -90,6 +93,7 @@ export interface Order {
   items: OrderItem[];
   total: Money;
   createdAt: string;
+  expiresAt: string;
   confirmedAt?: string;
   assembledAt?: string;
   deliveredAt?: string;

@@ -45,6 +45,7 @@ const order: Order = {
   items: [],
   total: 0,
   createdAt: '2026-11-30T12:00:00.000Z',
+  expiresAt: '2026-12-01T12:00:00.000Z',
 };
 
 const movement = (id: string, variantId: string): StockMovement => ({

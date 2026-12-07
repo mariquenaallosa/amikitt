@@ -12,26 +12,24 @@
           "productId": "crema-manos",
           "label": "Oveja",
           "stock": 14,
-          "reserved": 0,
-          "price": 4500
+          "reserved": 0
         },
         {
           "id": "crema-manos-limon",
           "productId": "crema-manos",
           "label": "Limón",
           "stock": 10,
-          "reserved": 0,
-          "price": 4500
+          "reserved": 0
         },
         {
           "id": "crema-manos-aloe",
           "productId": "crema-manos",
           "label": "Aloe",
           "stock": 9,
-          "reserved": 0,
-          "price": 4500
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 4500
     },
     {
       "id": "balsamo-labial",
@@ -45,26 +43,24 @@
           "productId": "balsamo-labial",
           "label": "Coco",
           "stock": 12,
-          "reserved": 0,
-          "price": 3000
+          "reserved": 0
         },
         {
           "id": "balsamo-labial-lavanda",
           "productId": "balsamo-labial",
           "label": "Lavanda",
           "stock": 8,
-          "reserved": 0,
-          "price": 3000
+          "reserved": 0
         },
         {
           "id": "balsamo-labial-aloe",
           "productId": "balsamo-labial",
           "label": "Aloe",
           "stock": 10,
-          "reserved": 0,
-          "price": 3000
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 3000
     },
     {
       "id": "mascara-facial",
@@ -77,26 +73,24 @@
           "productId": "mascara-facial",
           "label": "Kiwi",
           "stock": 12,
-          "reserved": 0,
-          "price": 2500
+          "reserved": 0
         },
         {
           "id": "mascara-facial-naranja",
           "productId": "mascara-facial",
           "label": "Naranja",
           "stock": 10,
-          "reserved": 0,
-          "price": 2500
+          "reserved": 0
         },
         {
           "id": "mascara-facial-rosa",
           "productId": "mascara-facial",
           "label": "Rosa",
           "stock": 8,
-          "reserved": 0,
-          "price": 2500
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 2500
     },
     {
       "id": "toallitas-desmaquillantes",
@@ -109,18 +103,17 @@
           "productId": "toallitas-desmaquillantes",
           "label": "Rosa",
           "stock": 9,
-          "reserved": 0,
-          "price": 3500
+          "reserved": 0
         },
         {
           "id": "toallitas-desmaquillantes-vitamina-c",
           "productId": "toallitas-desmaquillantes",
           "label": "Vitamina C",
           "stock": 9,
-          "reserved": 0,
-          "price": 3500
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 3500
     },
     {
       "id": "repelente-solido",
@@ -134,10 +127,10 @@
           "productId": "repelente-solido",
           "label": "Menta y limón",
           "stock": 16,
-          "reserved": 0,
-          "price": 3800
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 3800
     },
     {
       "id": "shampoo-solido",
@@ -151,10 +144,10 @@
           "productId": "shampoo-solido",
           "label": "Carbón",
           "stock": 12,
-          "reserved": 0,
-          "price": 4200
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 4200
     },
     {
       "id": "enjuague-bucal",
@@ -168,18 +161,17 @@
           "productId": "enjuague-bucal",
           "label": "Menta",
           "stock": 18,
-          "reserved": 0,
-          "price": 2000
+          "reserved": 0
         },
         {
           "id": "enjuague-bucal-menta-intensa",
           "productId": "enjuague-bucal",
           "label": "Menta intensa",
           "stock": 14,
-          "reserved": 0,
-          "price": 2000
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 2000
     },
     {
       "id": "protector-solar-50",
@@ -192,10 +184,10 @@
           "productId": "protector-solar-50",
           "label": "Sobre 30 ml",
           "stock": 10,
-          "reserved": 0,
-          "price": 5500
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 5500
     },
     {
       "id": "protector-solar-60",
@@ -208,10 +200,10 @@
           "productId": "protector-solar-60",
           "label": "Sobre 30 ml",
           "stock": 12,
-          "reserved": 0,
-          "price": 5800
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 5800
     },
     {
       "id": "limpiador-facial",
@@ -224,18 +216,17 @@
           "productId": "limpiador-facial",
           "label": "Aloe",
           "stock": 9,
-          "reserved": 0,
-          "price": 4800
+          "reserved": 0
         },
         {
           "id": "limpiador-facial-pepino",
           "productId": "limpiador-facial",
           "label": "Pepino",
           "stock": 7,
-          "reserved": 0,
-          "price": 4800
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 4800
     },
     {
       "id": "perfume-solido-mujer",
@@ -248,18 +239,17 @@
           "productId": "perfume-solido-mujer",
           "label": "Floral",
           "stock": 7,
-          "reserved": 0,
-          "price": 6500
+          "reserved": 0
         },
         {
           "id": "perfume-solido-mujer-vainilla",
           "productId": "perfume-solido-mujer",
           "label": "Vainilla",
           "stock": 6,
-          "reserved": 0,
-          "price": 6500
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 6500
     },
     {
       "id": "sombra-ojos",
@@ -272,18 +262,17 @@
           "productId": "sombra-ojos",
           "label": "Nude",
           "stock": 8,
-          "reserved": 0,
-          "price": 4000
+          "reserved": 0
         },
         {
           "id": "sombra-ojos-rosa",
           "productId": "sombra-ojos",
           "label": "Rosa",
           "stock": 6,
-          "reserved": 0,
-          "price": 4000
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 4000
     },
     {
       "id": "iluminador-ojos",
@@ -296,18 +285,17 @@
           "productId": "iluminador-ojos",
           "label": "Dorado",
           "stock": 7,
-          "reserved": 0,
-          "price": 4200
+          "reserved": 0
         },
         {
           "id": "iluminador-ojos-rosa",
           "productId": "iluminador-ojos",
           "label": "Rosa",
           "stock": 6,
-          "reserved": 0,
-          "price": 4200
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 4200
     },
     {
       "id": "set-maquillaje",
@@ -320,10 +308,10 @@
           "productId": "set-maquillaje",
           "label": "Pinceles rosa",
           "stock": 6,
-          "reserved": 0,
-          "price": 7500
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 7500
     },
     {
       "id": "almohadillas-make-up",
@@ -336,10 +324,10 @@
           "productId": "almohadillas-make-up",
           "label": "Pack x 20",
           "stock": 10,
-          "reserved": 0,
-          "price": 2200
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 2200
     },
     {
       "id": "perfume-hombre-35ml",
@@ -352,10 +340,10 @@
           "productId": "perfume-hombre-35ml",
           "label": "Amaderado",
           "stock": 6,
-          "reserved": 0,
-          "price": 8500
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 8500
     },
     {
       "id": "jabon-carbon",
@@ -368,10 +356,10 @@
           "productId": "jabon-carbon",
           "label": "Carbón activado",
           "stock": 10,
-          "reserved": 0,
-          "price": 2800
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 2800
     },
     {
       "id": "pinceles-maquillaje",
@@ -384,10 +372,10 @@
           "productId": "pinceles-maquillaje",
           "label": "Set x 7",
           "stock": 5,
-          "reserved": 0,
-          "price": 6000
+          "reserved": 0
         }
-      ]
+      ],
+      "price": 6000
     }
   ],
   "kits": [

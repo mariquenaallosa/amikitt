@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRepository } from '../../data';
+import { ApiError } from '../../data/api';
 import { clearProfile, getProfile, setProfile } from '../../data/customerProfile';
 import { getDraft } from '../../data/draft';
 import { placeOrder } from '../../data/orderFlow';
@@ -15,7 +16,9 @@ import {
   guardSubmit,
   validateOrderForm,
 } from '../../domain';
-import type { FormErrors, FormField, OrderFormValues, Shortage } from '../../domain';
+import { WHATSAPP_PHONE } from '../../config';
+import { buildWhatsAppMessage, whatsappUrl } from '../../domain';
+import type { FormErrors, FormField, Order, OrderFormValues, Shortage } from '../../domain';
 import { AlertIcon, ChatIcon } from '../builder/icons';
 import { OrderSummary } from './OrderSummary';
 import { summaryFromKit, summaryFromLines } from './model';
@@ -29,8 +32,14 @@ type View =
   | { state: 'no-source' }
   | { state: 'unknown-kit' }
   | { state: 'empty-draft' }
+  | { state: 'replayed'; order: Order }
   | { state: 'ready'; source: Source; model: SummaryModel }
   | { state: 'blocked'; source: Source; model: SummaryModel; shortages: Shortage[] };
+
+const CHECKOUT_MESSAGES: Record<string, string> = {
+  maintenance: 'Estamos haciendo mejoras en el sitio. Probá de nuevo en unos minutos.',
+  rate_limited: 'Hubo demasiados intentos. Esperá un momento y probá de nuevo.',
+};
 
 const EMPTY_FORM: OrderFormValues = {
   customerName: '',
@@ -197,18 +206,16 @@ export default function OrderPage() {
     setStatus('Guardando tu pedido…');
 
     try {
-      const outcome = await placeOrder({
-        repo: createRepository(),
-        storage: storageRef.current,
-        source: view.source,
-        input: result.value,
-      });
+      const storage = storageRef.current;
+      const outcome = await placeOrder({ repo: createRepository(), storage, source: view.source, input: result.value });
 
       if (!outcome.ok) {
         setSubmitting(false);
         setStatus('');
         if (outcome.reason === 'shortage') {
           setView({ state: 'blocked', source: view.source, model: view.model, shortages: outcome.shortages });
+        } else if (outcome.reason === 'maintenance') {
+          setStatus(CHECKOUT_MESSAGES.maintenance);
         } else {
           setView({ state: view.source.type === 'kit' ? 'unknown-kit' : 'empty-draft' });
         }
@@ -222,10 +229,18 @@ export default function OrderPage() {
         paymentMethod: result.value.paymentMethod,
       });
       // Same-tab navigation: the confirmation page owns the WhatsApp handoff.
-      window.location.assign(`/pedido/confirmado?code=${encodeURIComponent(outcome.order.code)}&open=1`);
-    } catch {
+      if (outcome.replayed || !outcome.confirmationToken) {
+        // The first response was lost: the token cannot be recovered, so show the existing order and let the customer open WhatsApp.
+        setSubmitting(false);
+        setStatus('');
+        setView({ state: 'replayed', order: outcome.order });
+        return;
+      }
+      window.location.assign(`/pedido/confirmado?token=${encodeURIComponent(outcome.confirmationToken)}&open=1`);
+    } catch (error) {
       setSubmitting(false);
-      setStatus('No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');
+      const code = error instanceof ApiError ? error.code : '';
+      setStatus(CHECKOUT_MESSAGES[code] ?? 'No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');
     }
   };
 
@@ -244,6 +259,30 @@ export default function OrderPage() {
         <p className="order-loading" role="status">
           Cargando tu pedido…
         </p>
+      </div>
+    );
+  }
+
+  if (view.state === 'replayed') {
+    return (
+      <div className="order container">
+        {renderHeader()}
+        <Notice>
+          <h2>Ya recibimos tu pedido</h2>
+          <p>
+            Tu pedido ya estaba registrado con el código <strong className="num">{view.order.code}</strong>. No lo duplicamos. Para confirmarlo,
+            mandanos el mensaje por WhatsApp.
+          </p>
+          <div className="order-state-actions">
+            <a className="btn btn-primary" href={whatsappUrl(WHATSAPP_PHONE, buildWhatsAppMessage(view.order))} rel="noopener">
+              <ChatIcon />
+              <span>Abrir WhatsApp para confirmar</span>
+            </a>
+            <a className="btn btn-outline" href="/">
+              Ir al inicio
+            </a>
+          </div>
+        </Notice>
       </div>
     );
   }

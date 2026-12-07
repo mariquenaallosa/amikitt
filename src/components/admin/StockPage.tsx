@@ -20,12 +20,8 @@ import { useAdminData } from './useAdminData';
 
 const HISTORY_LIMIT = 100;
 
-const REASONS = [
-  { value: 'Ingreso de mercadería', reason: 'load' as const },
-  { value: 'Recuento o corrección', reason: 'adjust' as const },
-  { value: 'Rotura o pérdida', reason: 'adjust' as const },
-  { value: 'Otro motivo', reason: 'adjust' as const },
-];
+/** The server stores a positive change as a `load` only when the note starts with "Ingreso". */
+const REASONS = [{ value: 'Ingreso de mercadería' }, { value: 'Recuento o corrección' }, { value: 'Rotura o pérdida' }, { value: 'Otro motivo' }];
 
 interface Target {
   product: Product;
@@ -33,7 +29,7 @@ interface Target {
 }
 
 function Content() {
-  const { repo, data, reload } = useAdminData();
+  const { data, reload } = useAdminData();
   const [query, setQuery] = useState('');
   const [onlyLow, setOnlyLow] = useState(false);
   const [view, setView] = useState<'variants' | 'history'>('variants');
@@ -62,7 +58,7 @@ function Content() {
   if (!data) return <p className="ad-wrap ad-loading">Cargando…</p>;
 
   const quick = async (product: Product, variant: Variant, amount: number) => {
-    const result = await adjustStockAction(repo, variant.id, { mode: 'delta', amount }, { note: 'Ajuste rápido', now: new Date().toISOString() });
+    const result = await adjustStockAction(variant.id, { mode: 'delta', amount }, { note: 'Ajuste rápido' });
     await reload();
     setNotice(
       result.ok
@@ -109,6 +105,15 @@ function Content() {
       )}
 
       <Live notice={notice} />
+
+      {data.errors.movements && (
+        <div className="ad-alert" role="alert">
+          {data.errors.movements}{' '}
+          <button type="button" className="ad-btn" onClick={() => void reload()}>
+            Reintentar
+          </button>
+        </div>
+      )}
 
       {view === 'variants' ? (
         visible.length === 0 ? (
@@ -222,8 +227,8 @@ function Content() {
           <AdjustForm
             target={target}
             onCancel={() => setTarget(null)}
-            onSubmit={async (adjustment, note, reason) => {
-              const result = await adjustStockAction(repo, target.variant.id, adjustment, { note, reason, now: new Date().toISOString() });
+            onSubmit={async (adjustment, note, operationId) => {
+              const result = await adjustStockAction(target.variant.id, adjustment, { note, operationId });
               if (!result.ok) return result.message;
               await reload();
               setNotice({ kind: 'ok', text: `${target.product.name} ${target.variant.label}: stock actualizado y registrado en el historial.` });
@@ -240,7 +245,8 @@ function Content() {
 interface AdjustProps {
   target: Target;
   onCancel: () => void;
-  onSubmit: (adjustment: StockAdjustment, note: string, reason: 'adjust' | 'load') => Promise<string>;
+  /** `operationId` identifies this exact change: resubmitting it after a lost response is safe. */
+  onSubmit: (adjustment: StockAdjustment, note: string, operationId: string) => Promise<string>;
 }
 
 function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
@@ -252,6 +258,7 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
+  const operation = useRef<{ payload: string; id: string } | null>(null);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -266,8 +273,10 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
     const reason = REASONS[reasonIndex]!;
     const note = detail.trim() ? `${reason.value}: ${detail.trim()}` : reason.value;
     const adjustment: StockAdjustment = mode === 'set' ? { mode: 'set', value: parsed } : { mode: 'delta', amount: negative ? -parsed : parsed };
+    const payload = JSON.stringify([adjustment, note]);
+    if (operation.current?.payload !== payload) operation.current = { payload, id: crypto.randomUUID() };
     setBusy(true);
-    const message = await onSubmit(adjustment, note, reason.reason);
+    const message = await onSubmit(adjustment, note, operation.current.id);
     setBusy(false);
     if (message) {
       setError(message);

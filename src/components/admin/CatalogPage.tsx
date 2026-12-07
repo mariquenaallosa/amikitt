@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { apiFetch, apiSend } from '../../data/api';
 import { saveKitAction, saveProductAction } from '../../data/adminActions';
 import {
   emptyKitForm,
@@ -12,7 +13,7 @@ import {
   sortKitsBySize,
 } from '../../domain';
 import type { KitTemplate, Product } from '../../domain';
-import { AdminGate } from './AdminGate';
+import { AdminGate, type AdminSessionUser } from './AdminGate';
 import { KitForm, ProductForm } from './CatalogForms';
 import { ConfirmDialog } from './Modal';
 import { Live } from './ui';
@@ -21,12 +22,19 @@ import { useAdminData } from './useAdminData';
 
 type Editing = { kind: 'product'; id?: string } | { kind: 'kit'; id?: string } | null;
 
-function Content() {
+function Content({ user }: { user: AdminSessionUser }) {
   const { repo, data, reload } = useAdminData();
   const [tab, setTab] = useState<'products' | 'kits'>('products');
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [maintenance, setMaintenance] = useState(false);
+  const [resetPassword, setResetPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+
+  useEffect(() => {
+    if (user.role === 'superadmin') void apiFetch<{ enabled: boolean }>('/api/admin/maintenance').then(({ enabled }) => setMaintenance(enabled)).catch(() => undefined);
+  }, [user.role]);
 
   if (!data) return <p className="ad-wrap ad-loading">Cargando…</p>;
   const { products, kits, kitItems } = data;
@@ -178,33 +186,41 @@ function Content() {
         )}
       </div>
 
-      <section className="reset-box" aria-labelledby="reset-title">
-        <h2 id="reset-title">Datos de ejemplo</h2>
-        <p>
-          Vuelve el catálogo, los kits y el stock al estado inicial de la demo. Se borran también los pedidos y el historial de este
-          navegador.
-        </p>
-        <div>
-          <button type="button" className="ad-btn" data-kind="danger" onClick={() => setConfirmReset(true)}>
-            Restaurar datos de ejemplo
-          </button>
-        </div>
-      </section>
+      {user.role === 'superadmin' && (
+        <section className="reset-box" aria-labelledby="reset-title">
+          <h2 id="reset-title">Mantenimiento y datos de prueba</h2>
+          <p>El mantenimiento pausa el catálogo y las compras. El restablecimiento borra catálogo, pedidos e historial, y mantiene esta cuenta y el mantenimiento activos.</p>
+          <p>Antes de eliminar datos, exportá una copia de D1 si necesitás conservar el historial.</p>
+          <button type="button" className="ad-btn" onClick={async () => {
+            const enabled = !maintenance;
+            try {
+              await apiSend('/api/admin/maintenance', 'POST', { enabled });
+              setMaintenance(enabled);
+              setNotice({ kind: 'ok', text: enabled ? 'Mantenimiento activado.' : 'Mantenimiento desactivado.' });
+            } catch {
+              setNotice({ kind: 'error', text: 'No pudimos cambiar el mantenimiento.' });
+            }
+          }}>{maintenance ? 'Desactivar mantenimiento' : 'Activar mantenimiento'}</button>
+          <button type="button" className="ad-btn" data-kind="danger" disabled={!maintenance} onClick={() => setConfirmReset(true)}>Restablecer datos de prueba</button>
+        </section>
+      )}
 
-      <ConfirmDialog
-        open={confirmReset}
-        title="¿Restaurar los datos de ejemplo?"
-        confirmLabel="Sí, restaurar"
-        onClose={() => setConfirmReset(false)}
-        onConfirm={async () => {
-          await repo.reset();
+      <ConfirmDialog open={confirmReset} title="¿Restablecer los datos de prueba?" confirmLabel="Eliminar datos" onClose={() => setConfirmReset(false)} onConfirm={async () => {
+        try {
+          await apiSend('/api/admin/reset', 'POST', { password: resetPassword, confirmation });
           setConfirmReset(false);
+          setResetPassword('');
+          setConfirmation('');
           setEditing(null);
           await reload();
-          setNotice({ kind: 'ok', text: 'Listo: volvieron los datos de ejemplo.' });
-        }}
-      >
-        <p>Perdés los cambios al catálogo, todos los pedidos y el historial de stock de este navegador. No se puede deshacer.</p>
+          setNotice({ kind: 'ok', text: 'Los datos de prueba fueron eliminados. El mantenimiento sigue activo.' });
+        } catch {
+          setNotice({ kind: 'error', text: 'No pudimos restablecer los datos. Verificá la contraseña y la confirmación.' });
+        }
+      }}>
+        <p>Esta acción no se puede deshacer. Escribí tu contraseña y <strong>ELIMINAR DATOS</strong> para confirmar.</p>
+        <label className="ad-field">Contraseña<input className="ad-input" type="password" value={resetPassword} onChange={(event) => setResetPassword(event.target.value)} /></label>
+        <label className="ad-field">Confirmación<input className="ad-input" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
       </ConfirmDialog>
     </div>
   );
@@ -212,8 +228,6 @@ function Content() {
 
 export default function CatalogPage() {
   return (
-    <AdminGate>
-      <Content />
-    </AdminGate>
+    <AdminGate>{(user) => <Content user={user} />}</AdminGate>
   );
 }

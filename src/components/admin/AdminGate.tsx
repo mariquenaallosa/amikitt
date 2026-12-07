@@ -1,75 +1,77 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { ADMIN_DEMO_PIN } from '../../config';
+import { apiFetch, apiSend } from '../../data/api';
 
-const SESSION_KEY = 'amikit:admin-unlocked';
+export type AdminSessionUser = { id: string; username: string; role: 'admin' | 'superadmin' };
+type Children = ReactNode | ((user: AdminSessionUser) => ReactNode);
 
-function readUnlocked(): boolean {
-  try {
-    return window.sessionStorage.getItem(SESSION_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * DEMO ONLY gate. The PIN lives in client code (src/config.ts), so this only
- * keeps casual visitors out of the demo panel; it is not authentication.
- */
-export function AdminGate({ children }: { children: ReactNode }) {
+/** Server-backed admin authentication gate. The session cookie is HttpOnly. */
+export function AdminGate({ children }: { children: Children }) {
   const [state, setState] = useState<'checking' | 'locked' | 'open'>('checking');
-  const [pin, setPin] = useState('');
+  const [user, setUser] = useState<AdminSessionUser | null>(null);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
-    setState(readUnlocked() ? 'open' : 'locked');
+    void apiFetch<{ user: AdminSessionUser }>('/api/auth/session')
+      .then(({ user: currentUser }) => {
+        setUser(currentUser);
+        setState('open');
+      })
+      .catch(() => setState('locked'));
   }, []);
 
-  if (state === 'checking') return <p className="ad-wrap ad-loading">Cargando…</p>;
-  if (state === 'open') return <>{children}</>;
-
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pin.trim() === ADMIN_DEMO_PIN) {
-      try {
-        window.sessionStorage.setItem(SESSION_KEY, '1');
-      } catch {
-        // Without session storage the gate just asks again on the next page.
-      }
+    setError('');
+    try {
+      const { user: currentUser } = await apiSend<{ user: AdminSessionUser }>('/api/auth/login', 'POST', { username, password });
+      setUser(currentUser);
+      setPassword('');
       setState('open');
-    } else {
-      setError('Ese PIN no es el correcto. Probá de nuevo.');
-      setPin('');
+    } catch {
+      setPassword('');
+      setError('Usuario o contraseña incorrectos. Probá de nuevo.');
     }
   };
 
+  const logout = async () => {
+    try {
+      await apiSend('/api/auth/logout', 'POST');
+      setUser(null);
+      setState('locked');
+    } catch {
+      setError('No pudimos cerrar la sesión. Probá de nuevo.');
+    }
+  };
+
+  if (state === 'checking') return <p className="ad-wrap ad-loading">Cargando…</p>;
+  if (state === 'open' && user) {
+    return (
+      <>
+        <div className="ad-wrap">
+          <p className="meta">Sesión: {user.username} · {user.role === 'superadmin' ? 'Superadministración' : 'Administración'} <button type="button" className="ad-btn" onClick={() => void logout()}>Salir</button></p>
+        </div>
+        {typeof children === 'function' ? children(user) : children}
+      </>
+    );
+  }
+
   return (
-    <form className="gate" onSubmit={submit} noValidate>
+    <form className="gate" onSubmit={(event) => void submit(event)} noValidate>
       <h1>Entrar al panel</h1>
-      <p className="ad-hint">
-        Panel de demostración. El PIN de la demo es <strong>{ADMIN_DEMO_PIN}</strong>. No es un acceso real.
-      </p>
+      <p className="ad-hint">Ingresá con tu usuario y contraseña de administración.</p>
       <div className="ad-field">
-        <label htmlFor="admin-pin">PIN</label>
-        <input
-          id="admin-pin"
-          className="ad-input"
-          type="password"
-          inputMode="numeric"
-          autoComplete="off"
-          autoFocus
-          value={pin}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? 'admin-pin-error' : undefined}
-          onChange={(e) => setPin(e.target.value)}
-        />
-        <p id="admin-pin-error" className="ad-error" role="alert">
-          {error}
-        </p>
+        <label htmlFor="admin-username">Usuario</label>
+        <input id="admin-username" className="ad-input" autoComplete="username" autoFocus value={username} onChange={(event) => setUsername(event.target.value)} />
       </div>
-      <button type="submit" className="ad-btn" data-kind="primary">
-        Entrar
-      </button>
+      <div className="ad-field">
+        <label htmlFor="admin-password">Contraseña</label>
+        <input id="admin-password" className="ad-input" type="password" autoComplete="current-password" value={password} aria-invalid={error ? true : undefined} aria-describedby={error ? 'admin-login-error' : undefined} onChange={(event) => setPassword(event.target.value)} />
+        <p id="admin-login-error" className="ad-error" role="alert">{error}</p>
+      </div>
+      <button type="submit" className="ad-btn" data-kind="primary">Entrar</button>
     </form>
   );
 }

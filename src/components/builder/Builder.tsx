@@ -4,6 +4,7 @@ import { createRepository } from '../../data';
 import { clearDraft, getDraft, setDraft } from '../../data/draft';
 import {
   PAGE_SIZE,
+  availableStock,
   baseLinesFromKit,
   customKitTotal,
   describeAdjustments,
@@ -23,11 +24,6 @@ import { GiftIcon, SearchIcon } from './icons';
 import { ProductCard } from './ProductCard';
 import './builder.css';
 
-interface Props {
-  /** Catalog baked into the page, shown until the repository answers. */
-  initialProducts: Product[];
-}
-
 interface BaseKit {
   id: string;
   name: string;
@@ -43,8 +39,20 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export default function Builder({ initialProducts }: Props) {
-  const [products, setProducts] = useState<Product[]>(() => sellable(initialProducts));
+/** Puts back the variant a customer picked, but only while that variant still has stock. */
+function keepVariants(lines: CustomKitLine[], wanted: CustomKitLine[], products: Product[]): CustomKitLine[] {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  return lines.map((line) => {
+    const variantId = wanted.find((w) => w.productId === line.productId)?.variantId;
+    const variant = variantId ? byId.get(line.productId)?.variants.find((v) => v.id === variantId) : undefined;
+    return variant && availableStock(variant) > 0 ? { ...line, variantId: variant.id } : line;
+  });
+}
+
+export default function Builder() {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loadState, setLoadState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const [attempt, setAttempt] = useState(0);
   const [lines, setLines] = useState<CustomKitLine[]>([]);
   const [baseKit, setBaseKit] = useState<BaseKit | null>(null);
   const [notice, setNotice] = useState<string>('');
@@ -61,6 +69,7 @@ export default function Builder({ initialProducts }: Props) {
     const storage = browserStorage();
     storageRef.current = storage;
     const repository = createRepository();
+    setLoadState('loading');
 
     (async () => {
       const [all, kits, kitItems] = await Promise.all([
@@ -71,6 +80,7 @@ export default function Builder({ initialProducts }: Props) {
       if (cancelled) return;
       const catalog = sellable(all);
       setProducts(catalog);
+      setLoadState('ready');
 
       const toBase = (id: string | undefined): BaseKit | null => {
         const kit = id ? kits.find((k) => k.id === id && k.active) : undefined;
@@ -83,6 +93,7 @@ export default function Builder({ initialProducts }: Props) {
       const base = toBase(requestedBase ?? undefined);
 
       if (requestedBase && base) {
+        // Kit recipe lines carry no variant: the server allocates stock when the order is placed.
         const result = baseLinesFromKit(base.id, kitItems, catalog);
         setLines(result.lines);
         setBaseKit(base);
@@ -100,21 +111,21 @@ export default function Builder({ initialProducts }: Props) {
         }
         if (draft) {
           const result = reconcileLines(draft.lines, catalog);
-          setLines(result.lines);
+          setLines(keepVariants(result.lines, draft.lines, catalog));
           setBaseKit(toBase(draft.baseKitId));
           if (!requestedBase) setNotice(describeAdjustments(result.adjustments, all));
         }
       }
       setReady(true);
     })().catch(() => {
-      // If the repository fails, the page still works from the baked-in catalog.
-      if (!cancelled) setReady(true);
+      // No seed fallback: a failed load is shown to the customer with a retry button.
+      if (!cancelled) setLoadState('error');
     });
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   // Keep the draft in sync once the first load is done.
   useEffect(() => {
@@ -131,10 +142,17 @@ export default function Builder({ initialProducts }: Props) {
   const hasExamples = products.some((p) => p.example);
 
   const changeQuantity = useCallback(
-    (productId: string, quantity: number) => {
+    (productId: string, quantity: number, variantId?: string) => {
       const product = byId.get(productId);
       if (!product) return;
-      setLines((previous) => setLineQuantity(previous, productId, quantity, productAvailable(product)));
+      setLines((previous) => {
+        const chosen = variantId ?? previous.find((line) => line.productId === productId)?.variantId;
+        const variant = chosen ? product.variants.find((v) => v.id === chosen) : undefined;
+        const max = variant ? availableStock(variant) : productAvailable(product);
+        const next = setLineQuantity(previous, productId, quantity, max);
+        // setLineQuantity rebuilds the touched line without its variant, so put it back.
+        return variant ? next.map((line) => (line.productId === productId ? { ...line, variantId: variant.id } : line)) : next;
+      });
     },
     [byId],
   );
@@ -162,6 +180,28 @@ export default function Builder({ initialProducts }: Props) {
       : current.total === 0
         ? 'No hay productos que coincidan con la búsqueda.'
         : `${current.total === 1 ? '1 producto' : `${current.total} productos`} para la búsqueda.`;
+
+  if (loadState !== 'ready') {
+    return (
+      <div className="builder-surface">
+        <div className="builder container">
+          {loadState === 'loading' ? (
+            <p className="order-loading" role="status">
+              Cargando el catálogo…
+            </p>
+          ) : (
+            <div className="catalog-error" role="alert">
+              <h2>No pudimos cargar el catálogo</h2>
+              <p>Revisá tu conexión y probá de nuevo. Si sigue igual, escribinos por WhatsApp.</p>
+              <button type="button" className="btn btn-primary" onClick={() => setAttempt((value) => value + 1)}>
+                Reintentar
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="builder-surface">
@@ -262,6 +302,7 @@ export default function Builder({ initialProducts }: Props) {
                     key={product.id}
                     product={product}
                     quantity={quantityOf(lines, product.id)}
+                    selectedVariantId={lines.find((line) => line.productId === product.id)?.variantId}
                     onChange={changeQuantity}
                   />
                 ))}

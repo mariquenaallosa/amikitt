@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   adjustStockAction,
   advanceOrderAction,
   cancelOrderAction,
   confirmOrderAction,
+  reassignOrderAction,
   saveKitAction,
   saveProductAction,
 } from './adminActions';
@@ -28,8 +29,8 @@ const NOW = '2026-11-30T12:00:00.000Z';
 
 const seed: Seed = {
   products: [
-    product('balm', [variant('balm-a', 'balm', 5, 0, 3000), variant('balm-b', 'balm', 2, 0, 3000)], 'Bálsamo'),
-    product('cream', [variant('cream-a', 'cream', 1, 0, 5000)], 'Crema'),
+    product('balm', [variant('balm-a', 'balm', 5), variant('balm-b', 'balm', 2)], 'Bálsamo', 3000),
+    product('cream', [variant('cream-a', 'cream', 1)], 'Crema', 5000),
   ],
   kits: [{ id: 'mini', name: 'Mini', size: 'Mini', price: 7000, active: true }],
   kitItems: [{ kitId: 'mini', productId: 'balm', quantity: 1 }],
@@ -49,6 +50,7 @@ const pending: Order = {
   ],
   total: 0,
   createdAt: '2026-11-30T10:00:00.000Z',
+  expiresAt: '2026-12-01T10:00:00.000Z',
 };
 
 async function setup() {
@@ -57,92 +59,85 @@ async function setup() {
   return repo;
 }
 
-const goodAssignments = {
-  balm: [
-    { variantId: 'balm-a', quantity: 2 },
-    { variantId: 'balm-b', quantity: 1 },
-  ],
-  cream: [{ variantId: 'cream-a', quantity: 1 }],
-};
+afterEach(() => vi.unstubAllGlobals());
 
-describe('order actions', () => {
-  it('confirms: saves order, products and reserve movements', async () => {
-    const repo = await setup();
-    const result = await confirmOrderAction(repo, 'o1', goodAssignments, NOW);
-    expect(result.ok).toBe(true);
-    expect((await repo.getOrder('o1'))?.status).toBe('Confirmed');
-    const balm = await repo.getProduct('balm');
-    expect(balm?.variants.map((v) => v.reserved)).toEqual([2, 1]);
-    const movements = await repo.listStockMovements();
-    expect(movements.map((m) => m.reason)).toEqual(['reserve', 'reserve', 'reserve']);
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+describe('order actions (thin API clients)', () => {
+  it('posts status changes to the admin API', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ order: {} }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await confirmOrderAction('o1')).toEqual({ ok: true, id: 'o1' });
+    expect(await cancelOrderAction('o1')).toEqual({ ok: true, id: 'o1' });
+    expect(await advanceOrderAction({ id: 'o1', status: 'Confirmed' })).toEqual({ ok: true, id: 'o1' });
+    expect(await advanceOrderAction({ id: 'o1', status: 'Assembled' })).toEqual({ ok: true, id: 'o1' });
+    expect(fetchMock.mock.calls.map((call) => [call[0], JSON.parse(call[1].body).status])).toEqual([
+      ['/api/admin/orders/o1/status', 'Confirmed'],
+      ['/api/admin/orders/o1/status', 'Cancelled'],
+      ['/api/admin/orders/o1/status', 'Assembled'],
+      ['/api/admin/orders/o1/status', 'Delivered'],
+    ]);
   });
 
-  it('shows a clear error and changes nothing when stock is short', async () => {
-    const repo = await setup();
-    const result = await confirmOrderAction(
-      repo,
-      'o1',
-      { ...goodAssignments, balm: [{ variantId: 'balm-b', quantity: 3 }] },
-      NOW,
-    );
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.message).toContain('Bálsamo');
-    expect((await repo.getOrder('o1'))?.status).toBe('Pending');
-    expect(await repo.listStockMovements()).toEqual([]);
+  it('refuses to advance orders that have no next step without calling the API', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await advanceOrderAction({ id: 'o1', status: 'Pending' })).toMatchObject({ ok: false, error: 'invalid_transition' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('reports an unknown order', async () => {
-    const repo = await setup();
-    const result = await confirmOrderAction(repo, 'zzz', goodAssignments, NOW);
-    expect(result).toMatchObject({ ok: false, error: 'order_not_found' });
+  it('turns API and network failures into Spanish messages', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'invalid_transition' }, 409)));
+    expect(await cancelOrderAction('o1')).toMatchObject({ ok: false, error: 'invalid_transition', message: expect.stringContaining('cambió de estado') });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'insufficient_stock' }, 409)));
+    expect(await reassignOrderAction('o1', [], 'k')).toMatchObject({ ok: false, error: 'insufficient_stock' });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+    expect(await cancelOrderAction('o1')).toMatchObject({ ok: false, error: 'network' });
   });
 
-  it('assembles then delivers, lowering physical stock and releasing the reservation', async () => {
-    const repo = await setup();
-    await confirmOrderAction(repo, 'o1', goodAssignments, NOW);
-    expect((await advanceOrderAction(repo, 'o1', NOW)).ok).toBe(true);
-    expect((await repo.getOrder('o1'))?.status).toBe('Assembled');
-    expect((await advanceOrderAction(repo, 'o1', NOW)).ok).toBe(true);
-    const balm = await repo.getProduct('balm');
-    expect(balm?.variants.map((v) => [v.stock, v.reserved])).toEqual([[3, 0], [1, 0]]);
-    expect((await repo.listStockMovements()).filter((m) => m.reason === 'deliver')).toHaveLength(3);
-  });
-
-  it('cancels a confirmed order and releases the reservation; refuses after delivery', async () => {
-    const repo = await setup();
-    await confirmOrderAction(repo, 'o1', goodAssignments, NOW);
-    expect((await cancelOrderAction(repo, 'o1', NOW)).ok).toBe(true);
-    expect((await repo.getProduct('balm'))?.variants.map((v) => v.reserved)).toEqual([0, 0]);
-    expect((await repo.getOrder('o1'))?.status).toBe('Cancelled');
-    const again = await cancelOrderAction(repo, 'o1', NOW);
-    expect(again.ok).toBe(false);
+  it('sends reassignments with the idempotency key', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ order: {}, replayed: false }));
+    vi.stubGlobal('fetch', fetchMock);
+    await reassignOrderAction('o1', [{ variantId: 'v2', variantLabel: 'Menta', quantity: 2, selectedBy: 'admin' }], 'key-1');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/orders/o1/assignments');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ idempotencyKey: 'key-1', assignments: [{ variantId: 'v2', quantity: 2 }] });
   });
 });
 
-describe('adjustStockAction', () => {
-  it('saves the new stock and the movement with its note', async () => {
+describe('adjustStockAction (thin API client)', () => {
+  it('posts the adjustment with a stable operation id and changes nothing locally', async () => {
     const repo = await setup();
-    const result = await adjustStockAction(repo, 'balm-a', { mode: 'delta', amount: 4 }, { note: 'Llegó mercadería', reason: 'load', now: NOW });
-    expect(result.ok).toBe(true);
-    expect((await repo.getProduct('balm'))?.variants[0]?.stock).toBe(9);
-    const [movement] = await repo.listStockMovements('balm-a');
-    expect(movement).toMatchObject({ reason: 'load', stockDelta: 4, note: 'Llegó mercadería' });
-  });
-
-  it('returns a Spanish message on failure and writes nothing', async () => {
-    const repo = await setup();
-    const result = await adjustStockAction(repo, 'balm-a', { mode: 'set', value: 5 }, { note: 'x', now: NOW });
-    expect(result.ok).toBe(false);
+    const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await adjustStockAction('balm-a', { mode: 'delta', amount: 4 }, { note: 'Ingreso de mercadería', operationId: 'op-1' });
+    expect(result).toEqual({ ok: true, id: 'balm-a' });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/admin/stock');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ operationId: 'op-1', variantId: 'balm-a', mode: 'delta', amount: 4, note: 'Ingreso de mercadería' });
+    expect((await repo.getProduct('balm'))?.variants[0]?.stock).toBe(5);
     expect(await repo.listStockMovements()).toEqual([]);
   });
 
-  it('gives each movement its own id', async () => {
-    const repo = await setup();
-    await adjustStockAction(repo, 'balm-a', { mode: 'delta', amount: 1 }, { note: 'a', now: NOW });
-    await adjustStockAction(repo, 'balm-a', { mode: 'delta', amount: 1 }, { note: 'b', now: NOW });
-    const ids = (await repo.listStockMovements()).map((m) => m.id);
-    expect(new Set(ids).size).toBe(2);
+  it('sends set adjustments as the new amount and generates a fresh id per call by default', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(json({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+    await adjustStockAction('balm-a', { mode: 'set', value: 9 }, { note: 'Recuento' });
+    await adjustStockAction('balm-a', { mode: 'set', value: 9 }, { note: 'Recuento' });
+    const [first, second] = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body));
+    expect(first).toMatchObject({ mode: 'set', amount: 9 });
+    expect(first.operationId).not.toBe(second.operationId);
+  });
+
+  it('turns API and network failures into Spanish messages', async () => {
+    const fail = async (response: Response | Error) => {
+      vi.stubGlobal('fetch', response instanceof Error ? vi.fn().mockRejectedValue(response) : vi.fn().mockResolvedValue(response));
+      return adjustStockAction('balm-a', { mode: 'delta', amount: -1 }, { note: 'Rotura' });
+    };
+    expect(await fail(json({ error: 'below_reserved' }, 409))).toMatchObject({ ok: false, error: 'below_reserved', message: expect.stringContaining('reservado') });
+    expect(await fail(json({ error: 'unknown_variant' }, 404))).toMatchObject({ ok: false, error: 'unknown_variant' });
+    expect(await fail(json({ error: 'invalid_request' }, 400))).toMatchObject({ ok: false, error: 'invalid_request' });
+    expect(await fail(json({ error: 'internal_error' }, 500))).toMatchObject({ ok: false, message: expect.stringContaining('Probá de nuevo') });
+    expect(await fail(new TypeError('offline'))).toMatchObject({ ok: false, error: 'network' });
   });
 });
 
@@ -150,20 +145,20 @@ describe('catalog actions', () => {
   const form = {
     name: 'Jabón de avena',
     description: '',
+    price: '3500',
     active: true,
     photo: '',
-    variants: [{ label: 'Avena', price: '3500', stock: '6', photo: '' }],
+    variants: [{ label: 'Avena', stock: '6', photo: '' }],
   };
 
-  it('creates a product and records the initial load', async () => {
+  it('creates a product without posting its own initial-load movement (the product API records it)', async () => {
     const repo = await setup();
+    const saveMovements = vi.spyOn(repo, 'saveStockMovements');
     const result = await saveProductAction(repo, form, undefined, NOW);
     expect(result).toMatchObject({ ok: true, id: 'jabon-de-avena' });
     expect((await repo.getProduct('jabon-de-avena'))?.variants[0]?.stock).toBe(6);
-    expect((await repo.listStockMovements()).find((m) => m.variantId === 'jabon-de-avena-avena')).toMatchObject({
-      reason: 'load',
-      stockDelta: 6,
-    });
+    expect(saveMovements).not.toHaveBeenCalled();
+    expect(await repo.listStockMovements()).toEqual([]);
   });
 
   it('returns field errors and saves nothing when invalid', async () => {
@@ -179,14 +174,15 @@ describe('catalog actions', () => {
     const repo = await setup();
     const result = await saveProductAction(
       repo,
-      { name: 'Bálsamo 2', description: '', active: false, photo: '', variants: [{ id: 'balm-a', label: 'A', price: '3100', stock: '', photo: '' }] },
+      { name: 'Bálsamo 2', description: '', price: '3100', active: false, photo: '', variants: [{ id: 'balm-a', label: 'A', stock: '', photo: '' }] },
       'balm',
       NOW,
     );
     expect(result.ok).toBe(true);
     const balm = await repo.getProduct('balm');
     expect(balm).toMatchObject({ name: 'Bálsamo 2', active: false });
-    expect(balm?.variants[0]).toMatchObject({ price: 3100, stock: 5 });
+    expect(balm).toMatchObject({ price: 3100 });
+    expect(balm?.variants[0]).toMatchObject({ stock: 5 });
   });
 
   it('saves a kit with its recipe, replacing the old recipe on edit', async () => {

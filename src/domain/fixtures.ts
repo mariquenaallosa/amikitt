@@ -1,17 +1,17 @@
-import type { KitTemplate, KitTemplateItem, Product, Variant } from './types';
+import type { KitTemplate, KitTemplateItem, Money, Product, Variant } from './types';
 
 export function variant(
   id: string,
   productId: string,
   stock: number,
   reserved = 0,
-  price = 5000,
+  _legacyPrice?: Money,
 ): Variant {
-  return { id, productId, label: id, stock, reserved, price };
+  return { id, productId, label: id, stock, reserved };
 }
 
-export function product(id: string, variants: Variant[], name = id): Product {
-  return { id, name, active: true, variants };
+export function product(id: string, variants: Variant[], name = id, price = 5000): Product {
+  return { id, name, price, active: true, variants };
 }
 
 export const kit: KitTemplate = {

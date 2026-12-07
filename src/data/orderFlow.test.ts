@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DRAFT_KEY, setDraft } from './draft';
-import { WA_OPENED_PREFIX, findOrderByCode, placeOrder, shouldAutoOpenWhatsApp } from './orderFlow';
+import { ApiError } from './api';
+import { CHECKOUT_KEY, WA_OPENED_PREFIX, placeOrder, shouldAutoOpenWhatsApp } from './orderFlow';
 import { LocalStorageRepository, type Seed, type StorageLike } from './repository';
 import type { CustomerInput } from '../domain/orders';
 import { product, variant } from '../domain/fixtures';
@@ -20,8 +21,8 @@ class MemoryStorage implements StorageLike {
 
 const seed: Seed = {
   products: [
-    product('balm', [variant('balm-a', 'balm', 5, 1, 3000), variant('balm-b', 'balm', 2, 0, 3000)], 'Bálsamo'),
-    product('cream', [variant('cream-a', 'cream', 3, 0, 5000)], 'Crema'),
+    product('balm', [variant('balm-a', 'balm', 5, 1), variant('balm-b', 'balm', 2)], 'Bálsamo', 3000),
+    product('cream', [variant('cream-a', 'cream', 3)], 'Crema', 5000),
   ],
   kits: [
     { id: 'mini', name: 'Mini', size: 'Mini', price: 7000, active: true },
@@ -40,133 +41,84 @@ const input: CustomerInput = {
   paymentMethod: 'transfer',
 };
 
-const now = new Date('2026-11-30T15:00:00Z');
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const order = { id: 'o1', code: 'AK-ABCD', status: 'Pending', kind: 'custom', items: [], total: 0 };
 
 function setup() {
   const storage = new MemoryStorage();
-  const repo = new LocalStorageRepository(storage, seed);
-  return { storage, repo };
+  return { storage, repo: new LocalStorageRepository(storage, seed) };
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('placeOrder', () => {
-  it('saves a Pending kit order at the kit price without touching stock', async () => {
+  it('posts the draft with its variants and returns the confirmation token, then clears the draft and key', async () => {
     const { storage, repo } = setup();
-    const before = await repo.listProducts();
-    const result = await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'mini' }, input, now });
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.order.status).toBe('Pending');
-    expect(result.order.kind).toBe('kit');
-    expect(result.order.total).toBe(7000);
-    expect(result.order.code).toMatch(/^AK-[A-Z2-9]{4}$/);
-    expect(result.order.createdAt).toBe(now.toISOString());
-    expect(result.order.items.every((i) => i.assignments === undefined)).toBe(true);
-
-    expect(await repo.getOrder(result.order.id)).toEqual(result.order);
-    expect(await repo.listProducts()).toEqual(before);
-    expect(await repo.listStockMovements()).toEqual([]);
+    setDraft(storage, { lines: [{ productId: 'balm', quantity: 2, variantId: 'balm-a' }, { productId: 'balm', quantity: 1, variantId: 'balm-a' }] });
+    const fetchMock = vi.fn().mockResolvedValue(json({ order, confirmationToken: 'tok', replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = await placeOrder({ repo, storage, source: { type: 'custom' }, input });
+    expect(result).toMatchObject({ ok: true, confirmationToken: 'tok', replayed: false });
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/orders');
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body).toMatchObject({ source: { type: 'custom' }, lines: [{ productId: 'balm', quantity: 3, variantId: 'balm-a' }], customer: input });
+    expect(typeof body.idempotencyKey).toBe('string');
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
+    expect(storage.getItem(CHECKOUT_KEY)).toBeNull();
   });
 
-  it('saves a custom order from the draft, sums the products and clears the draft', async () => {
+  it('posts a kit recipe and keeps the builder draft', async () => {
     const { storage, repo } = setup();
-    setDraft(storage, { lines: [{ productId: 'balm', quantity: 2 }, { productId: 'cream', quantity: 1 }], baseKitId: 'mini' });
-    const result = await placeOrder({ repo, storage, source: { type: 'custom' }, input, now });
-
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    expect(result.order.kind).toBe('custom');
-    expect(result.order.total).toBe(2 * 3000 + 5000);
-    expect(storage.data.has(DRAFT_KEY)).toBe(false);
+    setDraft(storage, { lines: [{ productId: 'cream', quantity: 1, variantId: 'cream-a' }] });
+    const fetchMock = vi.fn().mockResolvedValue(json({ order, confirmationToken: 'tok', replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+    await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'mini' }, input });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.lines).toEqual([{ productId: 'balm', quantity: 1 }, { productId: 'cream', quantity: 2 }]);
+    expect(storage.getItem(DRAFT_KEY)).not.toBeNull();
   });
 
-  it('keeps the builder draft when a pre-designed kit is ordered', async () => {
+  it('reports a replayed order without a token', async () => {
     const { storage, repo } = setup();
-    setDraft(storage, { lines: [{ productId: 'cream', quantity: 1 }] });
-    await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'mini' }, input, now });
-    expect(storage.data.has(DRAFT_KEY)).toBe(true);
+    setDraft(storage, { lines: [{ productId: 'cream', quantity: 1, variantId: 'cream-a' }] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ order, confirmationToken: null, replayed: true })));
+    expect(await placeOrder({ repo, storage, source: { type: 'custom' }, input })).toMatchObject({ ok: true, confirmationToken: null, replayed: true });
   });
 
-  it('refuses with the shortages and saves nothing when stock ran out', async () => {
+  it('keeps the same idempotency key across a failed attempt and a retry', async () => {
     const { storage, repo } = setup();
-    // Someone else's stock change landed after the page opened.
-    const products = await repo.listProducts();
-    products[1].variants[0].stock = 1; // cream: 1 left, kit needs 2
-    await repo.saveProducts(products);
-
-    const result = await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'mini' }, input, now });
-    expect(result).toEqual({
-      ok: false,
-      reason: 'shortage',
-      shortages: [{ productId: 'cream', name: 'Crema', required: 2, available: 1 }],
-    });
-    expect(await repo.listOrders()).toEqual([]);
+    setDraft(storage, { lines: [{ productId: 'cream', quantity: 1, variantId: 'cream-a' }] });
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ error: 'internal_error' }, 500)).mockResolvedValueOnce(json({ order, confirmationToken: 'tok', replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(placeOrder({ repo, storage, source: { type: 'custom' }, input })).rejects.toBeInstanceOf(ApiError);
+    expect(storage.getItem(DRAFT_KEY)).not.toBeNull();
+    await placeOrder({ repo, storage, source: { type: 'custom' }, input });
+    const keys = fetchMock.mock.calls.map((call) => JSON.parse(call[1].body).idempotencyKey);
+    expect(keys[0]).toBe(keys[1]);
   });
 
-  it('keeps the draft when a custom order is blocked by stock', async () => {
+  it('maps stock, maintenance and unknown errors without any local fallback', async () => {
     const { storage, repo } = setup();
-    setDraft(storage, { lines: [{ productId: 'cream', quantity: 9 }] });
-    const result = await placeOrder({ repo, storage, source: { type: 'custom' }, input, now });
-    expect(result.ok).toBe(false);
-    expect(storage.data.has(DRAFT_KEY)).toBe(true);
+    setDraft(storage, { lines: [{ productId: 'cream', quantity: 9, variantId: 'cream-a' }] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'insufficient_stock' }, 409)));
+    expect(await placeOrder({ repo, storage, source: { type: 'custom' }, input })).toMatchObject({ ok: false, reason: 'shortage', shortages: [{ productId: 'cream', required: 9, available: 3 }] });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'maintenance' }, 503)));
+    expect(await placeOrder({ repo, storage, source: { type: 'custom' }, input })).toEqual({ ok: false, reason: 'maintenance' });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'unknown_kit' }, 400)));
+    expect(await placeOrder({ repo, storage, source: { type: 'custom' }, input })).toEqual({ ok: false, reason: 'kit_not_found' });
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network')));
+    await expect(placeOrder({ repo, storage, source: { type: 'custom' }, input })).rejects.toBeInstanceOf(TypeError);
+    expect(storage.getItem(DRAFT_KEY)).not.toBeNull();
   });
 
-  it('refuses unknown or inactive kits and empty drafts', async () => {
+  it('does not call the API for unknown or inactive kits and empty drafts', async () => {
     const { storage, repo } = setup();
-    expect(await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'nope' }, input, now })).toEqual({
-      ok: false,
-      reason: 'kit_not_found',
-    });
-    expect(await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'off' }, input, now })).toEqual({
-      ok: false,
-      reason: 'kit_not_found',
-    });
-    expect(await placeOrder({ repo, storage, source: { type: 'custom' }, input, now })).toEqual({
-      ok: false,
-      reason: 'empty_draft',
-    });
-  });
-
-  it('never reuses an order code that already exists', async () => {
-    const { storage, repo } = setup();
-    const first = await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'mini' }, input, now, random: () => 0 });
-    const second = await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'mini' }, input, now, random: seqRandom() });
-    expect(first.ok && second.ok).toBe(true);
-    if (first.ok && second.ok) {
-      expect(second.order.code).not.toBe(first.order.code);
-      expect(second.order.id).not.toBe(first.order.id);
-    }
-  });
-
-  it('stores the delivery address and dedication', async () => {
-    const { storage, repo } = setup();
-    const result = await placeOrder({
-      repo,
-      storage,
-      source: { type: 'kit', kitId: 'mini' },
-      input: { ...input, fulfillment: 'delivery', address: 'Colón 123', dedication: 'Feliz cumple' },
-      now,
-    });
-    expect(result.ok && result.order.address).toBe('Colón 123');
-    expect(result.ok && result.order.dedication).toBe('Feliz cumple');
-  });
-});
-
-/** First four draws repeat the first order's code, then it moves on. */
-function seqRandom(): () => number {
-  let calls = 0;
-  return () => (calls++ < 4 ? 0 : 0.5);
-}
-
-describe('findOrderByCode', () => {
-  it('finds an order ignoring case and spaces, and returns undefined for unknown codes', async () => {
-    const { storage, repo } = setup();
-    const result = await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'mini' }, input, now });
-    if (!result.ok) throw new Error('setup failed');
-    const code = result.order.code;
-    expect((await findOrderByCode(repo, ` ${code.toLowerCase()} `))?.id).toBe(result.order.id);
-    expect(await findOrderByCode(repo, 'AK-ZZZZ')).toBeUndefined();
-    expect(await findOrderByCode(repo, '')).toBeUndefined();
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'nope' }, input })).toEqual({ ok: false, reason: 'kit_not_found' });
+    expect(await placeOrder({ repo, storage, source: { type: 'kit', kitId: 'off' }, input })).toEqual({ ok: false, reason: 'kit_not_found' });
+    expect(await placeOrder({ repo, storage, source: { type: 'custom' }, input })).toEqual({ ok: false, reason: 'empty_draft' });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 
