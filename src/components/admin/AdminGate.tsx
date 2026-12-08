@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { apiFetch, apiSend } from '../../data/api';
+import { roleLabel } from '../../domain/adminUsers';
 
 export type AdminSessionUser = { id: string; username: string; role: 'admin' | 'superadmin' };
 type Children = ReactNode | ((user: AdminSessionUser) => ReactNode);
@@ -21,6 +22,12 @@ export function AdminGate({ children }: { children: Children }) {
       })
       .catch(() => setState('locked'));
   }, []);
+
+  // Lets the server-rendered nav show superadmin-only links (see `[data-requires]` in admin.css).
+  useEffect(() => {
+    if (user) document.documentElement.dataset.role = user.role;
+    else delete document.documentElement.dataset.role;
+  }, [user]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -51,7 +58,7 @@ export function AdminGate({ children }: { children: Children }) {
     return (
       <>
         <div className="ad-wrap">
-          <p className="meta">Sesión: {user.username} · {user.role === 'superadmin' ? 'Superadministración' : 'Administración'} <button type="button" className="ad-btn" onClick={() => void logout()}>Salir</button></p>
+          <p className="meta">Sesión: {user.username} · {roleLabel(user.role)} <button type="button" className="ad-btn" onClick={() => void logout()}>Salir</button></p>
         </div>
         {typeof children === 'function' ? children(user) : children}
       </>

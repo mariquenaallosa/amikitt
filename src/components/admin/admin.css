@@ -105,6 +105,11 @@ body.admin {
   color: var(--blue);
 }
 
+/* Links that need a role stay hidden until AdminGate sets html[data-role]. */
+html:not([data-role='superadmin']) [data-requires='superadmin'] {
+  display: none;
+}
+
 @media (max-width: 47.99rem) {
   .ad-nav {
     position: fixed;
@@ -957,4 +962,68 @@ fieldset.assign-item {
 html:has(body.admin) {
   scroll-padding-bottom: 5.5rem;
   scrollbar-color: var(--n-300) var(--n-50);
+}
+
+/* Users ------------------------------------------------------------------------------------------ */
+
+.ad-user {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+.ad-user[data-active='0'] .ad-user-name {
+  color: var(--text-soft);
+}
+.ad-user-info {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.ad-user-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.ad-user-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.ad-user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.ad-user-actions .ad-btn {
+  flex: 1 1 10rem;
+}
+@media (min-width: 48rem) {
+  .ad-user {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .ad-user-actions .ad-btn {
+    flex: 0 0 auto;
+  }
+}
+.ad-pw {
+  display: flex;
+  gap: var(--space-2);
+}
+.ad-pw .ad-input {
+  flex: 1;
+  min-width: 0;
+}
+.ad-pw-rules {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+}
+.ad-pw-rules li[data-met='true'] {
+  color: #1f5a28;
+  font-weight: 700;
 }
