@@ -108,75 +108,30 @@ const steps = [
       </p>
     </section>
 
-    <!-- 3. Custom Builder Callout ("Un regalo tan único como quien lo recibe") -->
-    <section class="builder-callout container" aria-labelledby="builder-title">
-      <div class="builder-card">
-        <div class="builder-header">
-          <Sticker variant="lime" tilt={-2} class="builder-sticker">
-            Personalización total
-          </Sticker>
-          <h2 id="builder-title">Un regalo tan único como quien lo recibe</h2>
-          <p class="builder-lead">
-            ¿Tenés una idea específica o querés combinar productos a tu gusto? En nuestro armador elegís paso a paso y ves el total en vivo sin sorpresas.
+    <!-- 3. Cómo funciona -->
+    <section class="how container" aria-labelledby="como">
+      <div class="how-card">
+        <div class="how-header">
+          <Sticker variant="lime" tilt={-2}>Así de simple</Sticker>
+          <h2 id="como">Cómo funciona</h2>
+          <p class="how-lead">
+            Desde que elegís hasta que la caja está en manos de quien querés, todo en 3 simples pasos.
           </p>
         </div>
-
-        <div class="builder-steps">
-          <div class="builder-step">
-            <span class="builder-step-num" aria-hidden="true">1</span>
-            <div class="builder-step-text">
-              <h3>Elegí el tamaño de caja</h3>
-              <p>Mini, Medio o Premium según tu presupuesto y el momento que quieras crear.</p>
-            </div>
-          </div>
-
-          <div class="builder-step">
-            <span class="builder-step-num" aria-hidden="true">2</span>
-            <div class="builder-step-text">
-              <h3>Elegí los productos con total en vivo</h3>
-              <p>Skincare, cuidado corporal, accesorios y mimos con total actualizado en pantalla.</p>
-            </div>
-          </div>
-
-          <div class="builder-step">
-            <span class="builder-step-num" aria-hidden="true">3</span>
-            <div class="builder-step-text">
-              <h3>Te lo entregamos en Posadas con tarjeta personalizada</h3>
-              <p>Tu caja llega armada con viruta de madera, cinta de regalo y tu dedicatoria especial.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="builder-action-wrap">
-          <a class="btn btn-primary btn-builder" href="/armar">
-            Empezar a armar
-            <span aria-hidden="true">→</span>
-          </a>
-        </div>
+        <ol class="steps">
+          {
+            steps.map((step, i) => (
+              <li class="step-card">
+                <span class="step-num" aria-hidden="true">{i + 1}</span>
+                <div class="step-content">
+                  <h3>{step.title}</h3>
+                  <p>{step.text}</p>
+                </div>
+              </li>
+            ))
+          }
+        </ol>
       </div>
-    </section>
-
-    <!-- 4. Cómo funciona & Entrega y pago -->
-    <section class="how container" aria-labelledby="como">
-      <div class="section-intro">
-        <h2 id="como">Cómo funciona</h2>
-        <p class="section-lead">
-          Desde que elegís hasta que la caja está en manos de quien querés, todo en 3 simples pasos.
-        </p>
-      </div>
-      <ol class="steps">
-        {
-          steps.map((step, i) => (
-            <li class="step-card">
-              <span class="step-num" aria-hidden="true">{i + 1}</span>
-              <div class="step-content">
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
-              </div>
-            </li>
-          ))
-        }
-      </ol>
     </section>
 
     <section class="facts container" aria-labelledby="entrega">
@@ -543,12 +498,12 @@ const steps = [
   }
 
   /* ==========================================================================
-     3. Custom Builder Callout
+     3. "Cómo funciona"
      ========================================================================== */
-  .builder-callout {
+  .how {
     margin-top: var(--space-8);
   }
-  .builder-card {
+  .how-card {
     background: var(--ink-deep);
     color: var(--text-on-blue);
     border-radius: var(--radius-lg);
@@ -557,27 +512,29 @@ const steps = [
     position: relative;
     overflow: hidden;
   }
-  .builder-header {
+  .how-header {
     display: grid;
     gap: var(--space-2);
     max-width: 46rem;
   }
-  .builder-header h2 {
+  .how-header h2 {
     color: #ffffff;
     font-size: var(--text-2xl);
     margin-top: var(--space-2);
   }
-  .builder-lead {
+  .how-lead {
     color: var(--text-on-blue-soft);
     font-size: var(--text-lg);
     line-height: 1.5;
   }
-  .builder-steps {
+  .steps {
     display: grid;
     gap: var(--space-4);
-    margin-block: var(--space-6);
+    margin: var(--space-6) 0 0;
+    padding: 0;
+    list-style: none;
   }
-  .builder-step {
+  .step-card {
     background: rgb(255 255 255 / 0.08);
     border: 1px solid rgb(255 255 255 / 0.15);
     border-radius: var(--radius-md);
@@ -586,7 +543,7 @@ const steps = [
     gap: var(--space-3);
     align-items: flex-start;
   }
-  .builder-step-num {
+  .step-num {
     display: grid;
     place-items: center;
     width: 2.25rem;
@@ -599,73 +556,18 @@ const steps = [
     font-weight: 800;
     font-size: var(--text-base);
   }
-  .builder-step-text h3 {
+  .step-content h3 {
     font-size: var(--text-base);
     color: #ffffff;
     margin-bottom: var(--space-1);
   }
-  .builder-step-text p {
+  .step-content p {
     font-size: var(--text-sm);
     color: var(--text-on-blue-soft);
     line-height: 1.45;
   }
-  .builder-action-wrap {
-    display: flex;
-    justify-content: flex-start;
-  }
-  .btn-builder {
-    font-size: var(--text-lg);
-    padding: var(--space-3) var(--space-6);
-    box-shadow: var(--shadow-md);
-  }
 
-  /* ==========================================================================
-     4. "Cómo funciona" & "Entrega y pago"
-     ========================================================================== */
-  .how {
-    margin-top: var(--space-8);
-  }
-  .steps {
-    display: grid;
-    gap: var(--space-4);
-    margin: var(--space-5) 0 0;
-    padding: 0;
-    list-style: none;
-  }
-  .step-card {
-    background: #ffffff;
-    border: 1.5px solid var(--paper-border);
-    border-radius: var(--radius-md);
-    padding: var(--space-5);
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    gap: var(--space-4);
-    align-items: flex-start;
-  }
-  .step-num {
-    display: grid;
-    place-items: center;
-    width: 3rem;
-    height: 3rem;
-    flex-shrink: 0;
-    background: var(--blue);
-    color: var(--lime);
-    border-radius: 50%;
-    font-family: var(--font-heading);
-    font-weight: 800;
-    font-size: var(--text-xl);
-  }
-  .step-content h3 {
-    font-size: var(--text-lg);
-    color: var(--ink-deep);
-    margin-bottom: var(--space-1);
-  }
-  .step-content p {
-    font-size: var(--text-sm);
-    color: var(--n-700);
-    line-height: 1.5;
-  }
-
+  /* "Entrega y pago" */
   .facts {
     margin-top: var(--space-8);
   }
@@ -864,17 +766,12 @@ const steps = [
       transform: translateY(-0.75rem);
     }
 
-    .builder-card {
+    .how-card {
       padding: var(--space-8) var(--space-7);
     }
-    .builder-steps {
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--space-4);
-    }
-
     .steps {
       grid-template-columns: repeat(3, 1fr);
-      gap: var(--space-5);
+      gap: var(--space-4);
     }
     .facts-grid {
       grid-template-columns: repeat(3, 1fr);
