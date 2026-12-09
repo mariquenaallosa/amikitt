@@ -1,14 +1,15 @@
 import { env } from 'cloudflare:test';
 import schema from '../../migrations/0001_initial.sql?raw';
+import checkoutAttemptsSchema from '../../migrations/0002_checkout_attempts.sql?raw';
 
 const TABLES = [
   'r2_cleanup_queue', 'maintenance_events', 'cron_runs', 'order_events',
   'stock_movements', 'order_item_assignments', 'order_items', 'orders',
   'kit_items', 'kits', 'variants', 'products', 'auth_attempts',
-  'admin_sessions', 'admin_users', 'app_state',
+  'admin_sessions', 'admin_users', 'app_state', 'checkout_attempts',
 ];
 
-const SCHEMA_STATEMENTS = schema.match(
+const SCHEMA_STATEMENTS = `${schema}\n${checkoutAttemptsSchema}`.match(
   /(?:CREATE TRIGGER[\s\S]*?END;|(?:CREATE TABLE|INSERT INTO|CREATE INDEX)[\s\S]*?;)/g,
 ) ?? [];
 
