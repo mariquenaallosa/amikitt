@@ -122,7 +122,12 @@ async function findByIdempotencyKey(db: Database, key: string): Promise<Order | 
   return row ? readSnapshot(db, row) : null;
 }
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** True when an order already exists for this idempotency key (a retry of a finished checkout). */
+export async function orderExistsForKey(db: Database, key: string): Promise<boolean> {
+  return (await db.prepare(`SELECT 1 AS found FROM orders WHERE idempotency_key = ?`).bind(key).first()) !== null;
+}
+
+const messageOf =(error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export async function createOrder(db: Database, input: CheckoutInput): Promise<CreatedOrder> {
   if (await isMaintenance(db)) return { ok: false, code: 'maintenance' };

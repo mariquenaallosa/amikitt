@@ -1,5 +1,6 @@
 import type { Env } from '../../_lib/env';
-import { createOrder, type CheckoutErrorCode, type CheckoutInput } from '../../_lib/db/orders';
+import { consumeCheckoutAttempt, hashClientIp, releaseCheckoutAttempt } from '../../_lib/db/checkoutAttempts';
+import { createOrder, orderExistsForKey, type CheckoutErrorCode, type CheckoutInput } from '../../_lib/db/orders';
 import { assertSameOrigin, jsonError, jsonOk } from '../../_lib/http';
 import { validateOrderForm } from '../../../src/domain/checkout';
 
@@ -45,13 +46,46 @@ function parseCheckout(body: unknown): CheckoutInput | null {
   return null;
 }
 
+/** Gives a consumed slot back; a failure here must never hide the real response, so it is only logged. */
+async function releaseQuietly(db: Env['DB'], consumed: { ipHash: string; now: Date } | null): Promise<void> {
+  if (!consumed) return;
+  try {
+    await releaseCheckoutAttempt(db, consumed.ipHash, consumed.now);
+  } catch (error) {
+    console.error('checkout_release_failed', error instanceof Error ? error.message : 'unknown');
+  }
+}
+
 export const onRequestPost = async ({ request, env }: { request: Request; env: Env }): Promise<Response> => {
   try {
     assertSameOrigin(request);
     const body = await request.json().catch(() => null);
     const input = parseCheckout(body);
     if (!input) return jsonError(400, 'invalid_order');
-    const result = await createOrder(env.DB, input);
+    // Rate limit design: a retry of an order that already exists is looked up first and never touches the
+    // limiter, so it still works from a blocked IP. Only a request for a NEW order consumes a slot, and the
+    // slot is given back unless that order was really created (replay race, stock, maintenance, error).
+    let consumed: { ipHash: string; now: Date } | null = null;
+    if (!(await orderExistsForKey(env.DB, input.idempotencyKey))) {
+      const ipHash = await hashClientIp(request);
+      const now = new Date();
+      const attempt = await consumeCheckoutAttempt(env.DB, ipHash, now);
+      if (!attempt.allowed) {
+        return jsonOk(
+          { error: 'too_many_orders', retryAfterSeconds: attempt.retryAfterSeconds },
+          { status: 429, headers: { 'Retry-After': String(attempt.retryAfterSeconds), 'Cache-Control': 'no-store' } },
+        );
+      }
+      consumed = { ipHash, now };
+    }
+    let result;
+    try {
+      result = await createOrder(env.DB, input);
+    } catch (error) {
+      await releaseQuietly(env.DB, consumed);
+      throw error;
+    }
+    if (!result.ok || result.replayed) await releaseQuietly(env.DB, consumed);
     if (!result.ok) return jsonError(STATUS[result.code], result.code);
     return jsonOk(
       { order: result.order, confirmationToken: result.confirmationToken, replayed: result.replayed },

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DRAFT_KEY, setDraft } from './draft';
 import { ApiError } from './api';
-import { CHECKOUT_KEY, WA_OPENED_PREFIX, placeOrder, shouldAutoOpenWhatsApp } from './orderFlow';
+import { CHECKOUT_KEY, WA_OPENED_PREFIX, placeOrder, shouldAutoOpenWhatsApp, tooManyOrdersMessage } from './orderFlow';
 import { LocalStorageRepository, type Seed, type StorageLike } from './repository';
 import type { CustomerInput } from '../domain/orders';
 import { product, variant } from '../domain/fixtures';
@@ -133,5 +133,21 @@ describe('shouldAutoOpenWhatsApp', () => {
 
   it('does not auto-open when storage is unavailable (no way to avoid a loop)', () => {
     expect(shouldAutoOpenWhatsApp(null, 'AK-ABCD')).toBe(false);
+  });
+});
+
+describe('tooManyOrdersMessage', () => {
+  it('rounds the wait up to whole minutes', () => {
+    expect(tooManyOrdersMessage({ retryAfterSeconds: 1 })).toBe('Hiciste muchos pedidos en poco tiempo. Probá de nuevo en 1 minuto.');
+    expect(tooManyOrdersMessage({ retryAfterSeconds: 60 })).toBe('Hiciste muchos pedidos en poco tiempo. Probá de nuevo en 1 minuto.');
+    expect(tooManyOrdersMessage({ retryAfterSeconds: 61 })).toBe('Hiciste muchos pedidos en poco tiempo. Probá de nuevo en 2 minutos.');
+    expect(tooManyOrdersMessage({ retryAfterSeconds: 3600 })).toBe('Hiciste muchos pedidos en poco tiempo. Probá de nuevo en 60 minutos.');
+  });
+
+  it('falls back to a generic wait when the server gave no usable number', () => {
+    const generic = 'Hiciste muchos pedidos en poco tiempo. Probá de nuevo en unos minutos.';
+    for (const details of [undefined, null, {}, { retryAfterSeconds: 'x' }, { retryAfterSeconds: 0 }, { retryAfterSeconds: -5 }, { retryAfterSeconds: Number.NaN }, 'oops']) {
+      expect(tooManyOrdersMessage(details)).toBe(generic);
+    }
   });
 });

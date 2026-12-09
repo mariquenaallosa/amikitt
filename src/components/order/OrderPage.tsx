@@ -4,7 +4,7 @@ import { createRepository } from '../../data';
 import { ApiError } from '../../data/api';
 import { clearProfile, getProfile, setProfile } from '../../data/customerProfile';
 import { getDraft } from '../../data/draft';
-import { placeOrder } from '../../data/orderFlow';
+import { placeOrder, tooManyOrdersMessage } from '../../data/orderFlow';
 import { browserStorage } from '../../data/repository';
 import type { StorageLike } from '../../data/repository';
 import {
@@ -240,7 +240,11 @@ export default function OrderPage() {
     } catch (error) {
       setSubmitting(false);
       const code = error instanceof ApiError ? error.code : '';
-      setStatus(CHECKOUT_MESSAGES[code] ?? 'No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');
+      if (code === 'too_many_orders') {
+        setStatus(tooManyOrdersMessage((error as ApiError).details));
+        return;
+      }
+      setStatus(CHECKOUT_MESSAGES[code] ??'No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');
     }
   };
 
