@@ -34,7 +34,7 @@ Rate-limit the public checkout (`POST /api/orders`) per client IP so a bot canno
 ## Task checklist
 
 - [x] **T1** Migration `0002_checkout_attempts.sql` + db module (atomic consume with window and limit, hashed IP, replay-exempt design) + worker tests incl. concurrency and window expiry. Route: delegated writer. Done 2026-12-09; RED: missing module; GREEN: worker 147/147, unit 261/261, typecheck 0 errors, build ok (parent re-ran worker, unit, typecheck). Commit `0dbd919`. Semantics: fixed window from first attempt, refused attempts do not move the window, count capped at limit+1, release clamps to limit; IP hash is plain SHA-256 (no pepper), missing header uses the `unknown` bucket.
-- [ ] **T2** Wire into `POST /api/orders` (429 + `Retry-After` + `too_many_orders`, replays exempt), front-end message for `too_many_orders`, worker tests for the endpoint, runbook note (migration before deploy, how to inspect/reset a blocked IP). Route: delegated writer.
+- [x] **T2** Wire into `POST /api/orders` (429 + `Retry-After` + `too_many_orders`, replays exempt), front-end message for `too_many_orders`, worker tests for the endpoint, runbook note (migration before deploy, how to inspect/reset a blocked IP). Route: delegated writer. Done 2026-12-09; RED: 8 of 11 new worker tests + 2 unit tests; GREEN: unit 263/263, worker 158/158, e2e 7/7 (writer), typecheck 0 errors, build ok (parent re-ran unit, worker, typecheck and read the handler). Commit `2a2ef33`. Replay design: look up the idempotency key first (skips the limiter), consume only for new orders, release on failure or replay race.
 
 ## Acceptance criteria
 
@@ -49,4 +49,4 @@ Rate-limit the public checkout (`POST /api/orders`) per client IP so a bot canno
 
 ## Next step
 
-Start T2 with a delegated writer.
+All tasks done. Next: native review of the whole range (high risk), push, PR, then the user applies migration 0002 to prod and preview D1 and deploys once.
