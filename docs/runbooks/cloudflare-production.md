@@ -56,6 +56,16 @@ SESSION_PEPPER='<production-session-pepper>' npm run admin:create
 
 The script prompts for the initial username and password and writes directly to the remote production D1 database. Do not put the pepper or password in shell history, CI, or a committed file.
 
+## Manage admin users
+
+Superadmins manage admin accounts at `/admin/usuarios`. Plain `admin` users do not see the nav entry and the screen shows a "no permission" notice.
+
+- **Password policy:** 8 to 12 characters with at least one lowercase letter, one uppercase letter, and one special character. It applies when creating a user and when resetting a password. Login does not check it, so passwords created before the policy existed keep working.
+- **Roles:** an `admin` can be promoted to `superadmin`, but a superadmin can never be demoted through the API (`superadmin_role_locked`).
+- **Deactivation:** a superadmin cannot deactivate their own account. The last active superadmin is also protected.
+- **Password reset:** resetting a password ends that user's other sessions. When a superadmin resets their own password, their current session is kept.
+- **Bootstrap only:** `npm run admin:create` exists to create the first superadmin. It does **not** enforce the password policy, so choose a compliant password yourself or reset it from the screen afterwards.
+
 ## Deploy
 
 ### 4. Deploy Pages
@@ -105,6 +115,7 @@ This is a destructive production operation. Pause customer traffic with maintena
 Run this path against the production Pages URL:
 
 - [ ] Log in as an admin.
+- [ ] As a superadmin, open `/admin/usuarios` and confirm the user list loads.
 - [ ] Edit a catalog item and verify the public catalog refreshes with the change.
 - [ ] Create a checkout and complete the WhatsApp handoff.
 - [ ] Confirm the order in admin, deliver it, and verify stock changed as expected.

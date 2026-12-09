@@ -9,8 +9,8 @@ export function jsonOk(data: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(data), { ...init, headers });
 }
 
-export function jsonError(status: number, error: string): Response {
-  return jsonOk({ error }, { status });
+export function jsonError(status: number, error: string, extra: Record<string, unknown> = {}): Response {
+  return jsonOk({ error, ...extra }, { status });
 }
 
 export async function readJson<T>(request: Request): Promise<T> {

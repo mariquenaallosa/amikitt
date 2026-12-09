@@ -1,9 +1,10 @@
 import { LOW_STOCK_THRESHOLD } from '../../config';
 import { adminCounters } from '../../domain';
 import { AdminGate } from './AdminGate';
+import type { AdminSessionUser } from './AdminGate';
 import { useAdminData } from './useAdminData';
 
-function Content() {
+function Content({ user }: { user: AdminSessionUser }) {
   const { data } = useAdminData();
   if (!data) return <p className="ad-wrap ad-loading">Cargando…</p>;
   const counters = adminCounters(data.orders, data.products, LOW_STOCK_THRESHOLD);
@@ -53,6 +54,13 @@ function Content() {
             <span>Catálogo: productos y kits</span>
           </a>
         </li>
+        {user.role === 'superadmin' && (
+          <li>
+            <a className="home-link" href="/admin/usuarios">
+              <span>Usuarios del panel</span>
+            </a>
+          </li>
+        )}
       </ul>
     </div>
   );
@@ -60,8 +68,6 @@ function Content() {
 
 export default function HomePage() {
   return (
-    <AdminGate>
-      <Content />
-    </AdminGate>
+    <AdminGate>{(user) => <Content user={user} />}</AdminGate>
   );
 }

@@ -1,7 +1,8 @@
 import type { Env } from '../../../_lib/env';
 import { createPasswordVerifier } from '../../../_lib/auth/password';
 import { insertAdminUser, listAdminUsers, type AdminRole } from '../../../_lib/db/users';
-import { requireAdmin, requireSuperadmin } from '../_middleware';
+import { requireSuperadmin } from '../_middleware';
+import { validatePassword } from '../../../../src/domain/passwordPolicy';
 import { jsonError, jsonOk, readJson } from '../../../_lib/http';
 
 function usernameOf(value: unknown): string {
@@ -10,7 +11,7 @@ function usernameOf(value: unknown): string {
 
 export const onRequestGet = async ({ request, env }: { request: Request; env: Env }): Promise<Response> => {
   try {
-    await requireAdmin({ request, env });
+    await requireSuperadmin({ request, env });
     return jsonOk({ users: await listAdminUsers(env.DB) });
   } catch (error) {
     if (error instanceof Response) return error;
@@ -26,6 +27,8 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     const password = body.password ?? '';
     const role = body.role ?? 'admin';
     if (!username || !password || !['admin', 'superadmin'].includes(role)) return jsonError(400, 'invalid_user');
+    const check = validatePassword(password);
+    if (!check.ok) return jsonError(400, 'invalid_password', { reasons: check.reasons });
     const now = new Date().toISOString();
     const verifier = await createPasswordVerifier(password, env.SESSION_PEPPER);
     const { scheme, salt, verifier: digest } = verifier;

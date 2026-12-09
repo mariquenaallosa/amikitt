@@ -1,0 +1,11 @@
+---
+import Admin from '../../layouts/Admin.astro';
+import UsersPage from '../../components/admin/UsersPage';
+---
+
+<Admin title="Usuarios">
+  <UsersPage client:load />
+  <noscript>
+    <p class="ad-wrap">Para usar el panel necesitás activar JavaScript.</p>
+  </noscript>
+</Admin>

@@ -81,6 +81,13 @@ export async function revokeSession(db: Database, token: string, now: Date): Pro
     .run();
 }
 
+/** Revokes every live session of a user, optionally sparing one token hash (the caller's own session). */
+export async function revokeUserSessions(db: Database, userId: string, now: Date, exceptTokenHash: string | null = null): Promise<void> {
+  await db.prepare(`UPDATE admin_sessions SET revoked_at = ?1 WHERE user_id = ?2 AND revoked_at IS NULL AND (?3 IS NULL OR token_hash <> ?3)`)
+    .bind(now.toISOString(), userId, exceptTokenHash)
+    .run();
+}
+
 export function sessionCookie(token: string, expiresAt: string, secure: boolean): string {
   const name = secure ? SECURE_COOKIE_NAME : LOCAL_COOKIE_NAME;
   const secureAttribute = secure ? '; Secure' : '';

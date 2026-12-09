@@ -1,9 +1,10 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { buildPassword, compliantPassword } from '../support/passwords';
 import { assertSameOrigin } from '../../functions/_lib/http';
 import { updateAdminUser } from '../../functions/_lib/db/users';
 import { createPasswordVerifier, verifyPassword } from '../../functions/_lib/auth/password';
-import { createSession, readSession, revokeSession, sessionCookie } from '../../functions/_lib/auth/session';
+import { createSession, readSession, revokeSession, revokeUserSessions, sessionCookie, currentSessionHash } from '../../functions/_lib/auth/session';
 import { clearLoginFailures, consumeLoginAttempt, recordLoginFailure } from '../../functions/_lib/auth/rateLimit';
 import { resetDb } from './setup';
 import { onRequestPost as login } from '../../functions/api/auth/login';
@@ -15,6 +16,14 @@ import { onRequestPost as resetPassword } from '../../functions/api/admin/users/
 
 const PEPPER = 'test-pepper-with-at-least-32-bytes';
 const NOW = new Date('2026-12-04T00:00:00.000Z');
+// Policy-compliant and policy-violating passwords are built at runtime; every constant is distinct.
+const STAFF_PASSWORD = compliantPassword(10, 0);
+const CREATED_PASSWORD = compliantPassword(10, 3);
+const RESET_PASSWORD = compliantPassword(11, 6);
+const ORIGINAL_PASSWORD = compliantPassword(10, 9);
+const GOOD_PASSWORD = compliantPassword(11, 12);
+const OTHER_PASSWORD = compliantPassword(12, 15);
+const WEAK_PASSWORD = buildPassword({ lower: 4 });
 
 beforeEach(resetDb);
 
@@ -187,23 +196,77 @@ describe('auth routes and user management', () => {
     expect((await currentSession({ request: new Request('https://amikit.test/api/auth/session', { headers: { Cookie: cookie } }), env } as never)).status).toBe(401);
   });
 
-  it('forbids admins from mutating users but allows superadmins to manage them', async () => {
+  it('forbids admins from listing or mutating users but allows superadmins to manage them', async () => {
     await seedAuthUser({ id: 'super', username: 'super', role: 'superadmin' });
     await seedAuthUser({ id: 'admin', username: 'admin', role: 'admin' });
     const { cookie: adminCookie } = await loginAs('admin');
-    const denied = await createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: adminCookie }, body: JSON.stringify({ username: 'nuevo', password: 'secret' }) }), env } as never);
+    const denied = await createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: adminCookie }, body: JSON.stringify({ username: 'nuevo', password: STAFF_PASSWORD }) }), env } as never);
     expect(denied.status).toBe(403);
-    expect((await listUsers({ request: new Request('https://amikit.test/api/admin/users', { headers: { Cookie: adminCookie } }), env } as never)).status).toBe(200);
+    expect((await listUsers({ request: new Request('https://amikit.test/api/admin/users', { headers: { Cookie: adminCookie } }), env } as never)).status).toBe(403);
 
     const { cookie: superCookie } = await loginAs('super');
-    const created = await createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: superCookie }, body: JSON.stringify({ username: ' Nuevo ', password: 'new-secret', role: 'admin' }) }), env } as never);
+    expect((await listUsers({ request: new Request('https://amikit.test/api/admin/users', { headers: { Cookie: superCookie } }), env } as never)).status).toBe(200);
+    const created = await createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: superCookie }, body: JSON.stringify({ username: ' Nuevo ', password: CREATED_PASSWORD, role: 'admin' }) }), env } as never);
     expect(created.status).toBe(201);
     const createdUser = await created.json() as { user: { id: string; username: string; role: string } };
     expect(createdUser.user).toMatchObject({ username: 'nuevo', role: 'admin' });
 
-    const reset = await resetPassword({ params: { id: createdUser.user.id }, request: new Request('https://amikit.test/api/admin/users/x/password', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: superCookie }, body: JSON.stringify({ password: 'reset-secret' }) }), env } as never);
+    const reset = await resetPassword({ params: { id: createdUser.user.id }, request: new Request('https://amikit.test/api/admin/users/x/password', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: superCookie }, body: JSON.stringify({ password: RESET_PASSWORD }) }), env } as never);
     expect(reset.status).toBe(200);
-    expect((await loginAs('nuevo', 'reset-secret')).response.status).toBe(200);
+    expect((await loginAs('nuevo', RESET_PASSWORD)).response.status).toBe(200);
+  });
+
+  describe('password policy on create and reset', () => {
+    const violations: Array<[string, string]> = [
+      [compliantPassword(7), 'too_short'],
+      [compliantPassword(13), 'too_long'],
+      [buildPassword({ upper: 7, special: 1, digits: 1 }), 'missing_lowercase'],
+      [buildPassword({ lower: 7, special: 1, digits: 1 }), 'missing_uppercase'],
+      [buildPassword({ upper: 1, lower: 7, digits: 1 }), 'missing_special'],
+    ];
+
+    async function superCookie(): Promise<string> {
+      await seedAuthUser({ id: 'super', username: 'super', role: 'superadmin', password: WEAK_PASSWORD });
+      return (await loginAs('super', WEAK_PASSWORD)).cookie;
+    }
+
+    const create = (cookie: string, password: string) => createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ username: 'nuevo', password }) }), env } as never);
+    const reset = (cookie: string, id: string, password: string) => resetPassword({ params: { id }, request: new Request('https://amikit.test/api/admin/users/x/password', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: JSON.stringify({ password }) }), env } as never);
+
+    it('logs in a seeded user whose password does not meet the policy', async () => {
+      await superCookie();
+    });
+
+    it.each(violations)('create rejects %s with %s', async (password, reason) => {
+      const cookie = await superCookie();
+      const response = await create(cookie, password);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'invalid_password', reasons: [reason] });
+      expect(await env.DB.prepare('SELECT id FROM admin_users WHERE username = ?').bind('nuevo').first()).toBeNull();
+    });
+
+    it.each(violations)('reset rejects %s with %s', async (password, reason) => {
+      const cookie = await superCookie();
+      await seedAuthUser({ id: 'target', username: 'target', role: 'admin', password: ORIGINAL_PASSWORD });
+      const response = await reset(cookie, 'target', password);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'invalid_password', reasons: [reason] });
+      expect((await loginAs('target', ORIGINAL_PASSWORD)).response.status).toBe(200);
+    });
+
+    it('keeps 400 for a missing password on both endpoints', async () => {
+      const cookie = await superCookie();
+      await seedAuthUser({ id: 'target', username: 'target', role: 'admin' });
+      expect((await create(cookie, '')).status).toBe(400);
+      expect((await reset(cookie, 'target', '')).status).toBe(400);
+    });
+
+    it('accepts a compliant password and lets the created user log in', async () => {
+      const cookie = await superCookie();
+      const created = await create(cookie, GOOD_PASSWORD);
+      expect(created.status).toBe(201);
+      expect((await loginAs('nuevo', GOOD_PASSWORD)).response.status).toBe(200);
+    });
   });
 
   it('does not deactivate the last active superadmin', async () => {
@@ -234,5 +297,219 @@ describe('auth routes and user management', () => {
     ]);
     const row = await env.DB.prepare(`SELECT username, active FROM admin_users WHERE id = 'staff'`).first<{ username: string; active: number }>();
     expect(row).toEqual({ username: 'renamed', active: 0 });
+  });
+});
+
+describe('user management guards', () => {
+  const H = (cookie: string) => ({ 'Content-Type': 'application/json', Cookie: cookie });
+  const patch = (cookie: string, id: string, body: unknown) => updateUser({ params: { id }, request: new Request(`https://amikit.test/api/admin/users/${id}`, { method: 'PATCH', headers: H(cookie), body: JSON.stringify(body) }), env } as never);
+  const create = (cookie: string, body: unknown) => createUser({ request: new Request('https://amikit.test/api/admin/users', { method: 'POST', headers: H(cookie), body: JSON.stringify(body) }), env } as never);
+  const reset = (cookie: string, id: string, body: unknown) => resetPassword({ params: { id }, request: new Request(`https://amikit.test/api/admin/users/${id}/password`, { method: 'POST', headers: H(cookie), body: JSON.stringify(body) }), env } as never);
+  const sessionStatus = async (cookie: string) => (await currentSession({ request: new Request('https://amikit.test/api/auth/session', { headers: { Cookie: cookie } }), env } as never)).status;
+  const roleOf = async (id: string) => (await env.DB.prepare('SELECT role FROM admin_users WHERE id = ?').bind(id).first<{ role: string }>())?.role;
+
+  it('rejects demoting a superadmin by another superadmin with superadmin_role_locked', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'two', username: 'two', role: 'superadmin' });
+    const { cookie } = await loginAs('one');
+    const response = await patch(cookie, 'two', { role: 'admin' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'superadmin_role_locked' });
+    expect(await roleOf('two')).toBe('superadmin');
+  });
+
+  it('rejects a superadmin demoting themselves with superadmin_role_locked', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'two', username: 'two', role: 'superadmin' });
+    const { cookie } = await loginAs('one');
+    const response = await patch(cookie, 'one', { role: 'admin' });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'superadmin_role_locked' });
+    expect(await roleOf('one')).toBe('superadmin');
+  });
+
+  it('keeps superadmin_role_locked when two superadmins demote each other concurrently', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'two', username: 'two', role: 'superadmin' });
+    const { cookie: oneCookie } = await loginAs('one');
+    const { cookie: twoCookie } = await loginAs('two');
+    const responses = await Promise.all([patch(oneCookie, 'two', { role: 'admin' }), patch(twoCookie, 'one', { role: 'admin' })]);
+    expect(responses.map((r) => r.status)).toEqual([409, 409]);
+    expect(await Promise.all(responses.map((r) => r.json()))).toEqual([{ error: 'superadmin_role_locked' }, { error: 'superadmin_role_locked' }]);
+    expect(await roleOf('one')).toBe('superadmin');
+    expect(await roleOf('two')).toBe('superadmin');
+  });
+
+  it('treats the same role on a superadmin as a no-op success', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    const { cookie } = await loginAs('one');
+    expect((await patch(cookie, 'one', { role: 'superadmin' })).status).toBe(200);
+    expect(await roleOf('one')).toBe('superadmin');
+  });
+
+  it('promotes an admin to superadmin', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    const { cookie } = await loginAs('one');
+    expect((await patch(cookie, 'staff', { role: 'superadmin' })).status).toBe(200);
+    expect(await roleOf('staff')).toBe('superadmin');
+  });
+
+  it('blocks self-deactivation with cannot_modify_self even with another superadmin', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'two', username: 'two', role: 'superadmin' });
+    const { cookie } = await loginAs('one');
+    const response = await patch(cookie, 'one', { active: false });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: 'cannot_modify_self' });
+    expect((await env.DB.prepare('SELECT active FROM admin_users WHERE id = ?').bind('one').first<{ active: number }>())?.active).toBe(1);
+  });
+
+  it('still allows deactivating another superadmin', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'two', username: 'two', role: 'superadmin' });
+    const { cookie } = await loginAs('one');
+    expect((await patch(cookie, 'two', { active: false })).status).toBe(200);
+  });
+
+  it('returns 404 user_not_found when patching an unknown id', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    const { cookie } = await loginAs('one');
+    const response = await patch(cookie, 'ghost', { active: false });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: 'user_not_found' });
+  });
+
+  it.each([[{ role: 'root' }], [{ username: '   ' }]])('rejects invalid patch %j with invalid_user', async (body) => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    const { cookie } = await loginAs('one');
+    const response = await patch(cookie, 'staff', body);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: 'invalid_user' });
+  });
+
+  it('rejects a duplicate username on create and on rename with username_taken', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    const { cookie } = await loginAs('one');
+    const created = await create(cookie, { username: ' Staff ', password: GOOD_PASSWORD });
+    expect(created.status).toBe(409);
+    expect(await created.json()).toEqual({ error: 'username_taken' });
+    const renamed = await patch(cookie, 'staff', { username: 'ONE' });
+    expect(renamed.status).toBe(409);
+    expect(await renamed.json()).toEqual({ error: 'username_taken' });
+  });
+
+  it('returns 404 and 400 from the password endpoint', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    const { cookie } = await loginAs('one');
+    const missing = await reset(cookie, 'ghost', { password: GOOD_PASSWORD });
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'user_not_found' });
+    const invalid = await reset(cookie, 'staff', {});
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toEqual({ error: 'invalid_password' });
+  });
+
+  it('rejects the session of a deactivated user through the endpoint flow', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    const { cookie } = await loginAs('one');
+    const { cookie: staffCookie } = await loginAs('staff');
+    expect(await sessionStatus(staffCookie)).toBe(200);
+    expect((await patch(cookie, 'staff', { active: false })).status).toBe(200);
+    expect(await sessionStatus(staffCookie)).toBe(401);
+  });
+
+  it('revokes every session of the target on password reset', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin', password: ORIGINAL_PASSWORD });
+    const { cookie } = await loginAs('one');
+    const { cookie: first } = await loginAs('staff', ORIGINAL_PASSWORD);
+    const { cookie: second } = await loginAs('staff', ORIGINAL_PASSWORD);
+    expect((await reset(cookie, 'staff', { password: GOOD_PASSWORD })).status).toBe(200);
+    expect(await sessionStatus(first)).toBe(401);
+    expect(await sessionStatus(second)).toBe(401);
+    expect(await sessionStatus(cookie)).toBe(200);
+    expect((await loginAs('staff', GOOD_PASSWORD)).response.status).toBe(200);
+  });
+
+  it('keeps the current session but revokes the other sessions when resetting your own password', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    const { cookie: current } = await loginAs('one');
+    const { cookie: other } = await loginAs('one');
+    expect((await reset(current, 'one', { password: GOOD_PASSWORD })).status).toBe(200);
+    expect(await sessionStatus(current)).toBe(200);
+    expect(await sessionStatus(other)).toBe(401);
+  });
+
+  const failSessionWrites = () => env.DB.exec(`CREATE TRIGGER fail_session_update BEFORE UPDATE ON admin_sessions BEGIN SELECT RAISE(ABORT, 'boom'); END;`);
+  const restoreSessionWrites = () => env.DB.exec('DROP TRIGGER IF EXISTS fail_session_update;');
+
+  it('revokes the sessions of a deactivated user so reactivation cannot revive old cookies', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin', password: GOOD_PASSWORD });
+    const { cookie: superCookie } = await loginAs('one');
+    const { cookie: staffCookie } = await loginAs('staff', GOOD_PASSWORD);
+    expect(await sessionStatus(staffCookie)).toBe(200);
+    expect((await patch(superCookie, 'staff', { active: false })).status).toBe(200);
+    expect((await patch(superCookie, 'staff', { active: true })).status).toBe(200);
+    expect(await sessionStatus(staffCookie)).toBe(401);
+    expect((await loginAs('staff', GOOD_PASSWORD)).response.status).toBe(200);
+  });
+
+  it('does not revoke sessions when the deactivation is refused or the user stays active', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    const { cookie: superCookie } = await loginAs('one');
+    const { cookie: staffCookie } = await loginAs('staff');
+    expect((await patch(superCookie, 'one', { active: false })).status).toBe(409);
+    expect((await patch(superCookie, 'staff', { role: 'superadmin' })).status).toBe(200);
+    expect(await sessionStatus(superCookie)).toBe(200);
+    expect(await sessionStatus(staffCookie)).toBe(200);
+  });
+
+  it('keeps the user active when revoking their sessions fails during deactivation', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin' });
+    const { cookie: superCookie } = await loginAs('one');
+    const { cookie: staffCookie } = await loginAs('staff');
+    await failSessionWrites();
+    try {
+      expect((await patch(superCookie, 'staff', { active: false })).status).not.toBe(200);
+    } finally {
+      await restoreSessionWrites();
+    }
+    const row = await env.DB.prepare(`SELECT active FROM admin_users WHERE id = 'staff'`).first<{ active: number }>();
+    expect(row?.active).toBe(1);
+    expect(await sessionStatus(staffCookie)).toBe(200);
+  });
+
+  it('does not change the password when revoking sessions fails during a reset', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    await seedAuthUser({ id: 'staff', username: 'staff', role: 'admin', password: GOOD_PASSWORD });
+    const { cookie: superCookie } = await loginAs('one');
+    const { cookie: staffCookie } = await loginAs('staff', GOOD_PASSWORD);
+    await failSessionWrites();
+    try {
+      await expect(reset(superCookie, 'staff', { password: OTHER_PASSWORD })).rejects.toBeDefined();
+    } finally {
+      await restoreSessionWrites();
+    }
+    expect(await sessionStatus(staffCookie)).toBe(200);
+    expect((await loginAs('staff', GOOD_PASSWORD)).response.status).toBe(200);
+    expect((await loginAs('staff', OTHER_PASSWORD)).response.status).toBe(401);
+  });
+
+  it('revokeUserSessions skips already revoked sessions and the excepted hash', async () => {
+    await seedAuthUser({ id: 'one', username: 'one', role: 'superadmin' });
+    const a = await createSession(env.DB, 'one', new Request('https://amikit.test'), NOW);
+    const b = await createSession(env.DB, 'one', new Request('https://amikit.test'), NOW);
+    await revokeUserSessions(env.DB, 'one', new Date('2026-12-04T01:00:00.000Z'), await currentSessionHash(new Request('https://amikit.test', { headers: { Cookie: `amikit_session=${b.token}` } })));
+    const rows = await env.DB.prepare('SELECT revoked_at FROM admin_sessions ORDER BY created_at, token_hash').all<{ revoked_at: string | null }>();
+    expect(rows.results.filter((r) => r.revoked_at === null)).toHaveLength(1);
+    expect(a.token).not.toBe(b.token);
   });
 });
