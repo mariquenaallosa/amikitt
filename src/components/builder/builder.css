@@ -634,6 +634,21 @@ html:has(.builder[data-has-items]) {
   font-size: var(--text-xl);
 }
 
+.catalog-error-calm {
+  background: var(--paper-warm, #fbfaf4);
+  border: 1.5px solid var(--paper-border);
+}
+
+.catalog-error-calm h2 {
+  color: var(--ink-deep);
+}
+
+.catalog-error-retry {
+  background: transparent;
+  color: var(--ink-deep);
+  border-color: var(--ink-deep);
+}
+
 /* Product Action / Button / Stepper */
 .product-action {
   margin-top: auto;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browserStorage, type StorageLike } from '../../data/repository';
 import { createRepository } from '../../data';
+import { catalogFailureCopy, classifyCatalogFailure, type CatalogFailureCopy } from '../../data/catalogFailure';
 import { clearDraft, getDraft, setDraft } from '../../data/draft';
 import {
   PAGE_SIZE,
@@ -52,6 +53,7 @@ function keepVariants(lines: CustomKitLine[], wanted: CustomKitLine[], products:
 export default function Builder() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const [failure, setFailure] = useState<CatalogFailureCopy | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [lines, setLines] = useState<CustomKitLine[]>([]);
   const [baseKit, setBaseKit] = useState<BaseKit | null>(null);
@@ -117,9 +119,11 @@ export default function Builder() {
         }
       }
       setReady(true);
-    })().catch(() => {
+    })().catch((error: unknown) => {
       // No seed fallback: a failed load is shown to the customer with a retry button.
-      if (!cancelled) setLoadState('error');
+      if (cancelled) return;
+      setFailure(catalogFailureCopy(classifyCatalogFailure(error).kind));
+      setLoadState('error');
     });
 
     return () => {
@@ -189,6 +193,14 @@ export default function Builder() {
             <p className="order-loading" role="status">
               Cargando el catálogo…
             </p>
+          ) : failure?.calm ? (
+            <div className="catalog-error catalog-error-calm" role="status">
+              <h2>{failure.title}</h2>
+              <p>{failure.text}</p>
+              <button type="button" className="btn catalog-error-retry" onClick={() => setAttempt((value) => value + 1)}>
+                {failure.retryLabel}
+              </button>
+            </div>
           ) : (
             <div className="catalog-error" role="alert">
               <h2>No pudimos cargar el catálogo</h2>

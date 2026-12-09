@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { apiFetch } from '../../data/api';
+import { catalogFailureCopy, classifyCatalogFailure, type CatalogFailureCopy } from '../../data/catalogFailure';
 import { availabilityLabel, formatARS, kitRecipe } from '../../domain';
 import type { KitTemplate, KitTemplateItem, Product } from '../../domain';
 import './catalog.css';
@@ -13,7 +14,7 @@ export interface PublicCatalog {
 
 export type CatalogState =
   | { status: 'loading' }
-  | { status: 'error'; message: string; retry: () => void }
+  | ({ status: 'error'; retry: () => void } & CatalogFailureCopy)
   | { status: 'ready'; catalog: PublicCatalog };
 
 /** One `/api/catalog` request per page load, shared by every island on the page. */
@@ -31,7 +32,7 @@ function loadCatalog(): Promise<PublicCatalog> {
 
 export function useCatalog(): CatalogState {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; catalog: PublicCatalog }>({ status: 'loading' });
+  const [state, setState] = useState<{ status: 'loading' } | ({ status: 'error' } & CatalogFailureCopy) | { status: 'ready'; catalog: PublicCatalog }>({ status: 'loading' });
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
@@ -41,13 +42,7 @@ export function useCatalog(): CatalogState {
       (catalog) => !cancelled && setState({ status: 'ready', catalog }),
       (error: unknown) => {
         if (cancelled) return;
-        const maintenance = error instanceof Error && 'code' in error && (error as { code: string }).code === 'maintenance';
-        setState({
-          status: 'error',
-          message: maintenance
-            ? 'Estamos haciendo mejoras en el sitio. Volvé en unos minutos.'
-            : 'No pudimos cargar los kits. Revisá tu conexión y probá de nuevo.',
-        });
+        setState({ status: 'error', ...catalogFailureCopy(classifyCatalogFailure(error).kind) });
       },
     );
     return () => {
@@ -77,11 +72,11 @@ export function CatalogStatus({ state }: { state: Exclude<CatalogState, { status
     );
   }
   return (
-    <div className="kit-state kit-state-error" role="alert">
-      <h2>No pudimos cargar los kits</h2>
-      <p>{state.message}</p>
-      <button type="button" className="btn btn-primary" onClick={state.retry}>
-        Reintentar
+    <div className={state.calm ? 'kit-state kit-state-maintenance' : 'kit-state kit-state-error'} role={state.calm ? 'status' : 'alert'}>
+      <h2>{state.title}</h2>
+      <p>{state.text}</p>
+      <button type="button" className={state.calm ? 'btn kit-state-retry' : 'btn btn-primary'} onClick={state.retry}>
+        {state.retryLabel}
       </button>
     </div>
   );

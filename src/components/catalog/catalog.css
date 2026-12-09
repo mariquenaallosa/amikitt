@@ -953,6 +953,20 @@
   color: var(--danger);
 }
 
+.pk .kit-state-maintenance {
+  background: var(--paper-warm, #fbfaf4);
+}
+
+.pk .kit-state-retry {
+  background: transparent;
+  color: var(--ink-deep);
+  border-color: var(--ink-deep);
+}
+
+.pk .kit-state-retry:hover {
+  background: rgb(0 0 0 / 0.05);
+}
+
 .pk .order-state-actions {
   display: flex;
   flex-wrap: wrap;
