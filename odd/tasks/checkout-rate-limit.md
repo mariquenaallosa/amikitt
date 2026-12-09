@@ -1,0 +1,52 @@
+# checkout-rate-limit
+
+## Objective
+
+Rate-limit the public checkout (`POST /api/orders`) per client IP so a bot cannot flood the shop with fake orders (and, indirectly, harvest the WhatsApp number by creating orders).
+
+## Problem and rationale
+
+- `POST /api/orders` is public and has no limit, captcha, or honeypot. Only the login is rate limited.
+- The existing limiter (`functions/_lib/auth/rateLimit.ts`) counts login failures and cannot be reused: `auth_attempts.scope` is constrained to `('username','ip')` and the semantics (failures, block) differ. A new table and a production D1 migration are required.
+
+## Authorized scope
+
+- New migration `migrations/0002_checkout_attempts.sql` and a db module for checkout attempts.
+- Wire into `functions/api/orders/index.ts` (public checkout only).
+- Tests (worker), runbook note on migration order, front-end handling of the 429 message in the order flow.
+- Out of scope: Turnstile/captcha, honeypot, moving the WhatsApp number out of the bundle, any deploy or remote migration (the user runs those).
+
+## Constraints and decisions
+
+- Limit (user decision, 2026-12-09): 5 orders per IP per hour.
+- IP is stored only as a SHA-256 hash (like `admin_sessions.ip_hash`); never the raw IP. Hash uses the same helper/approach as sessions; consider salting with `SESSION_PEPPER`.
+- Over the limit: HTTP 429, `Retry-After` header, error code `too_many_orders`, Spanish user-facing message in the UI (es-AR voseo).
+- An idempotent replay of an already created order (same idempotency key) must NOT count and must still return the existing order even when the IP is at the limit.
+- Counting must be atomic (single upsert / D1 batch) so concurrent requests cannot exceed the limit.
+- Deploy order: migration `0002` must be applied to production (and preview) D1 BEFORE the code is deployed, otherwise checkout fails. Document this in the runbook.
+- Artifacts in English; UI copy Spanish.
+
+## TDD and verification
+
+- TDD: enabled (orchestrator configuration, Strict TDD Mode). Runners: `npm run test:unit`, `npm run test:worker`, `npm run test:e2e`. Full: `npm test`. Also `npm run typecheck`, `npm run build`.
+- No jsdom: UI decision logic goes in pure modules in `src/` with unit tests.
+
+## Task checklist
+
+- [x] **T1** Migration `0002_checkout_attempts.sql` + db module (atomic consume with window and limit, hashed IP, replay-exempt design) + worker tests incl. concurrency and window expiry. Route: delegated writer. Done 2026-12-09; RED: missing module; GREEN: worker 147/147, unit 261/261, typecheck 0 errors, build ok (parent re-ran worker, unit, typecheck). Commit `0dbd919`. Semantics: fixed window from first attempt, refused attempts do not move the window, count capped at limit+1, release clamps to limit; IP hash is plain SHA-256 (no pepper), missing header uses the `unknown` bucket.
+- [ ] **T2** Wire into `POST /api/orders` (429 + `Retry-After` + `too_many_orders`, replays exempt), front-end message for `too_many_orders`, worker tests for the endpoint, runbook note (migration before deploy, how to inspect/reset a blocked IP). Route: delegated writer.
+
+## Acceptance criteria
+
+- The 6th new order from the same IP within one hour gets 429 `too_many_orders` with `Retry-After`; the first 5 succeed.
+- A replay of an existing order from a blocked IP still returns that order (200, `replayed: true`).
+- A different IP is not affected; after the window the IP can order again.
+- No raw IP is stored. `npm test`, `npm run typecheck`, `npm run build` pass.
+
+## Progress and evidence
+
+- 2026-12-09: explored `rateLimit.ts`, `auth_attempts` schema, and the orders endpoint. Branch `feat/checkout-rate-limit` created from `origin/main`.
+
+## Next step
+
+Start T2 with a delegated writer.
