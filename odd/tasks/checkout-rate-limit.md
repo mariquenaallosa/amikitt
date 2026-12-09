@@ -60,3 +60,9 @@ All tasks done. Next: native review of the whole range (high risk), push, PR, th
   - Readability suggestions: hoist `apiError` instead of the `(error as ApiError)` cast; extract a small wrapper for the consume/release bookkeeping in the handler.
   - Reliability suggestion: `releaseQuietly` failure path is untested.
   - Two formatting slips were fixed directly after the review (whitespace only).
+
+## Fail-open decision (2026-12-09)
+
+- User decision: the limiter fails open. If the limiter lookup or upsert throws (missing table before the migration, D1 error) the order is still created and `checkout_limiter_failed` is logged. Commit `cd0f5a6`.
+- TDD: RED (500 instead of 201 with the table dropped), GREEN: worker 159/159, unit 263/263, e2e 7/7, typecheck 0 errors, build ok.
+- Resolves the resilience WARNING from the native review.
