@@ -244,7 +244,7 @@ export default function OrderPage() {
         setStatus(tooManyOrdersMessage((error as ApiError).details));
         return;
       }
-      setStatus(CHECKOUT_MESSAGES[code] ??'No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');
+      setStatus(CHECKOUT_MESSAGES[code] ?? 'No pudimos guardar tu pedido. Probá de nuevo; si sigue igual, escribinos por WhatsApp.');
     }
   };
 

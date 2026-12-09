@@ -127,7 +127,7 @@ export async function orderExistsForKey(db: Database, key: string): Promise<bool
   return (await db.prepare(`SELECT 1 AS found FROM orders WHERE idempotency_key = ?`).bind(key).first()) !== null;
 }
 
-const messageOf =(error: unknown): string => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 export async function createOrder(db: Database, input: CheckoutInput): Promise<CreatedOrder> {
   if (await isMaintenance(db)) return { ok: false, code: 'maintenance' };

@@ -50,3 +50,13 @@ Rate-limit the public checkout (`POST /api/orders`) per client IP so a bot canno
 ## Next step
 
 All tasks done. Next: native review of the whole range (high risk), push, PR, then the user applies migration 0002 to prod and preview D1 and deploys once.
+
+## Review outcome (2026-12-09)
+
+- Assessment `high` (hot path: auth, because `sha256` is now exported from `session.ts`), 13 files, 509 lines. The user granted consent; native 4-lens review approved with no blocking findings; acknowledged, authority burned.
+- Non-blocking follow-ups (separate later work):
+  - Resilience WARNING: the limiter fails closed. If the limiter lookup/upsert throws (for example the `checkout_attempts` table is missing before the migration is applied, or a D1 error), every new checkout returns 500. Failing open (log and allow) would keep orders flowing at the cost of a short unprotected window. Decision pending with the user.
+  - Risk WARNING: the IP hash is plain SHA-256 (same as `admin_sessions.ip_hash`); a pepper would make it harder to reverse. Low impact.
+  - Readability suggestions: hoist `apiError` instead of the `(error as ApiError)` cast; extract a small wrapper for the consume/release bookkeeping in the handler.
+  - Reliability suggestion: `releaseQuietly` failure path is untested.
+  - Two formatting slips were fixed directly after the review (whitespace only).
