@@ -21,6 +21,18 @@ export interface PlaceOrderParams {
   apiBase?: string;
 }
 
+/**
+ * Customer-facing text for the `too_many_orders` (HTTP 429) checkout error. `details` is the parsed
+ * response body of the ApiError; the wait is rounded up to whole minutes when the server sent one.
+ */
+export function tooManyOrdersMessage(details: unknown): string {
+  const seconds = (details as { retryAfterSeconds?: unknown } | null | undefined)?.retryAfterSeconds;
+  const base = 'Hiciste muchos pedidos en poco tiempo. Probá de nuevo en';
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return `${base} unos minutos.`;
+  const minutes = Math.ceil(seconds / 60);
+  return `${base} ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}.`;
+}
+
 /** Normalizes what a customer typed or a link carried: trimmed and upper-case. */
 export function normalizeCode(code: string): string {
   return code.trim().toUpperCase();

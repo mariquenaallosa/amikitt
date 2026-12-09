@@ -25,7 +25,7 @@ interface SessionRow extends AuthUser {
   expires_at: string;
 }
 
-async function sha256(value: string): Promise<string> {
+export async function sha256(value: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(value));
   return btoa(String.fromCharCode(...new Uint8Array(digest)));
 }

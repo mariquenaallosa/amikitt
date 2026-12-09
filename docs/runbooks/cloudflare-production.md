@@ -56,6 +56,30 @@ SESSION_PEPPER='<production-session-pepper>' npm run admin:create
 
 The script prompts for the initial username and password and writes directly to the remote production D1 database. Do not put the pepper or password in shell history, CI, or a committed file.
 
+## Checkout rate limit
+
+Public checkout (`POST /api/orders`) accepts **5 new orders per client IP per hour**. The sixth gets HTTP 429 with `Retry-After` and the error `too_many_orders`. Retries of an order that already exists (same idempotency key) are never counted and still return that order. Orders rejected for stock, validation, or maintenance do not use a slot. IPs are stored only as SHA-256 hashes.
+
+**Deploy order:** migration `0002_checkout_attempts.sql` must be applied to the production D1 **and** the preview D1 *before* deploying this version. Without the `checkout_attempts` table every checkout fails with a 500.
+
+```bash
+npx wrangler d1 migrations apply amikit-db --remote
+```
+
+Inspect current buckets (hashes only, newest first):
+
+```sql
+SELECT ip_hash, window_start, count FROM checkout_attempts ORDER BY window_start DESC LIMIT 20;
+```
+
+A `count` of 6 means the IP is blocked until `window_start` plus one hour. To unblock everyone in an emergency, clear the table; it only holds rate-limit counters:
+
+```sql
+DELETE FROM checkout_attempts;
+```
+
+Customers behind a shared IP (office, school, public wifi) share one bucket, so a busy shared network can hit the limit sooner. Requests without a `CF-Connecting-IP` header share a single `unknown` bucket.
+
 ## Manage admin users
 
 Superadmins manage admin accounts at `/admin/usuarios`. Plain `admin` users do not see the nav entry and the screen shows a "no permission" notice.
@@ -118,6 +142,7 @@ Run this path against the production Pages URL:
 - [ ] As a superadmin, open `/admin/usuarios` and confirm the user list loads.
 - [ ] Edit a catalog item and verify the public catalog refreshes with the change.
 - [ ] Create a checkout and complete the WhatsApp handoff.
+- [ ] Confirm migration `0002_checkout_attempts.sql` was applied (checkout would fail otherwise) and that the checkout above succeeded.
 - [ ] Confirm the order in admin, deliver it, and verify stock changed as expected.
 - [ ] Turn maintenance mode **off** before opening customer traffic.
 
