@@ -769,10 +769,6 @@ const steps = [
     .how-card {
       padding: var(--space-8) var(--space-7);
     }
-    .steps {
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--space-4);
-    }
     .facts-grid {
       grid-template-columns: repeat(3, 1fr);
       gap: var(--space-5);
@@ -786,6 +782,10 @@ const steps = [
   }
 
   @media (min-width: 64rem) {
+    .steps {
+      grid-template-columns: repeat(3, 1fr);
+      gap: var(--space-4);
+    }
     :global(.cards-grid) {
       gap: var(--space-5);
     }
