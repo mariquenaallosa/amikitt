@@ -553,6 +553,9 @@ export default function OrderPage() {
                 confirmemos: hasta entonces no reservamos los productos.
               </p>
               <p className="submit-note">
+                Podés leer nuestros <a href="/terminos">términos y condiciones</a>.
+              </p>
+              <p className="submit-note">
                 Guardamos tu nombre, entrega y forma de pago en este dispositivo para la próxima vez.{' '}
                 {hasProfile && (
                   <button type="button" className="link-button" onClick={forgetMe}>
