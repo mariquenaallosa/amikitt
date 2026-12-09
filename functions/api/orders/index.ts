@@ -65,18 +65,24 @@ export const onRequestPost = async ({ request, env }: { request: Request; env: E
     // Rate limit design: a retry of an order that already exists is looked up first and never touches the
     // limiter, so it still works from a blocked IP. Only a request for a NEW order consumes a slot, and the
     // slot is given back unless that order was really created (replay race, stock, maintenance, error).
+    // The limiter is an anti-bot control, not part of taking an order: if its own storage fails (missing
+    // table before the migration, a D1 error) the order goes through unprotected and the failure is logged.
     let consumed: { ipHash: string; now: Date } | null = null;
-    if (!(await orderExistsForKey(env.DB, input.idempotencyKey))) {
-      const ipHash = await hashClientIp(request);
-      const now = new Date();
-      const attempt = await consumeCheckoutAttempt(env.DB, ipHash, now);
-      if (!attempt.allowed) {
-        return jsonOk(
-          { error: 'too_many_orders', retryAfterSeconds: attempt.retryAfterSeconds },
-          { status: 429, headers: { 'Retry-After': String(attempt.retryAfterSeconds), 'Cache-Control': 'no-store' } },
-        );
+    try {
+      if (!(await orderExistsForKey(env.DB, input.idempotencyKey))) {
+        const ipHash = await hashClientIp(request);
+        const now = new Date();
+        const attempt = await consumeCheckoutAttempt(env.DB, ipHash, now);
+        if (!attempt.allowed) {
+          return jsonOk(
+            { error: 'too_many_orders', retryAfterSeconds: attempt.retryAfterSeconds },
+            { status: 429, headers: { 'Retry-After': String(attempt.retryAfterSeconds), 'Cache-Control': 'no-store' } },
+          );
+        }
+        consumed = { ipHash, now };
       }
-      consumed = { ipHash, now };
+    } catch (error) {
+      console.error('checkout_limiter_failed', error instanceof Error ? error.message : 'unknown');
     }
     let result;
     try {

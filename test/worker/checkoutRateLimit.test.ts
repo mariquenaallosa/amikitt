@@ -139,4 +139,20 @@ describe('POST /api/orders rate limit', () => {
     for (let i = 1; i <= 5; i++) expect((await place(body(`anon-${i}`), null)).status).toBe(201);
     expect((await place(body('anon-6'), null)).status).toBe(429);
   });
+
+  it('fails open: when the limiter storage is broken the order is still created and the failure is logged', async () => {
+    await seedCatalog();
+    await env.DB.exec('DROP TABLE checkout_attempts');
+    const errors: unknown[][] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => { errors.push(args); };
+    try {
+      const response = await place(body('open-1'));
+      expect(response.status).toBe(201);
+      expect(await orderCount()).toBe(1);
+    } finally {
+      console.error = original;
+    }
+    expect(errors.some((args) => args[0] === 'checkout_limiter_failed')).toBe(true);
+  });
 });
