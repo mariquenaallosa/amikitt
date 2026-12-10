@@ -34,7 +34,7 @@ export default function PublicHomeKits({ part }: Props) {
     const cheapest = Math.min(...activeKits.map((kit) => kit.price));
     return (
       <div className="pk">
-        <span className="sticker-badge variant-lime hero-sticker" style={{ transform: 'rotate(10deg)' }}>
+        <span className="sticker-badge variant-lime hero-sticker">
           <span>desde</span> {formatARS(cheapest)}
         </span>
       </div>
@@ -64,10 +64,9 @@ export default function PublicHomeKits({ part }: Props) {
           return (
             <article key={s.size} className={`kit-card card-${s.size.toLowerCase()}${config.highlight ? ' is-featured' : ''}`}>
               <div className="card-header">
-                <span className={`sticker-badge variant-${config.stickerVariant} card-sticker`} style={{ transform: `rotate(${config.stickerTilt}deg)` }}>
+                <span className={`sticker-badge variant-${config.stickerVariant} card-sticker`}>
                   {config.sticker}
                 </span>
-                {config.highlight && <span className="highlight-chip">El más elegido</span>}
               </div>
               <div className="card-main">
                 <h3 className="card-title">{s.size}</h3>
