@@ -1,4 +1,5 @@
-import { formatARS, productAvailable, productPrice } from '../../domain';
+import { useEffect, useRef } from 'react';
+import { availableStock, formatARS, productAvailable, productPrice } from '../../domain';
 import type { CustomKitLine, Product } from '../../domain';
 import { ChevronUpIcon, TrashIcon } from './icons';
 import { Stepper } from './Stepper';
@@ -11,7 +12,9 @@ interface Props {
   total: number;
   open: boolean;
   onToggle: () => void;
-  onChange: (productId: string, quantity: number) => void;
+  /** Closes the open box (tap outside, Escape or swipe down on a phone). */
+  onClose: () => void;
+  onChange: (productId: string, quantity: number, variantId?: string) => void;
   onClear: () => void;
 }
 
@@ -28,18 +31,50 @@ function unitsText(units: number): string {
  * Mobile: a floating bottom bar with count, total, toggle and order CTA,
  * expanding upward to review box contents.
  */
-export function BoxPanel({ lines, products, units, total, open, onToggle, onChange, onClear }: Props) {
+/** Swipe down at least this far (px) to close the open box. */
+const SWIPE_CLOSE_PX = 60;
+const DESKTOP = '(min-width: 64rem)';
+
+export function BoxPanel({ lines, products, units, total, open, onToggle, onClose, onChange, onClear }: Props) {
   const empty = lines.length === 0;
   const hasUnits = units > 0;
+  const body = useRef<HTMLDivElement>(null);
+  const swipe = useRef<{ y: number; armed: boolean } | null>(null);
+
+  // On a phone the open box closes with Escape; the desktop panel is always visible and ignores it.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !window.matchMedia(DESKTOP).matches) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
+  // A downward swipe closes it, unless the list inside is scrolled (then the swipe scrolls it back up).
+  const onTouchStart = (event: React.TouchEvent) => {
+    if (!open) return;
+    swipe.current = { y: event.touches[0].clientY, armed: (body.current?.scrollTop ?? 0) <= 0 };
+  };
+  const onTouchEnd = (event: React.TouchEvent) => {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!open || !start?.armed) return;
+    if (event.changedTouches[0].clientY - start.y >= SWIPE_CLOSE_PX) onClose();
+  };
 
   return (
+    <>
+    {open && !empty && <div className="box-backdrop" onClick={onClose} aria-hidden="true" />}
     <aside
       className="box"
       aria-label="Tu caja"
       data-open={open ? 'true' : undefined}
       data-empty={empty ? 'true' : undefined}
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
     >
-      <div className="box-body" id="box-body">
+      <div className="box-body" id="box-body" ref={body}>
         <div className="box-head">
           <div className="box-head-title">
             <h2>Tu caja</h2>
@@ -71,26 +106,28 @@ export function BoxPanel({ lines, products, units, total, open, onToggle, onChan
               const product = products.get(line.productId);
               if (!product) return null;
               const unit = productPrice(product);
+              const chosen = product.variants.find((candidate) => candidate.id === line.variantId);
               return (
-                <li key={line.productId} className="box-line">
+                <li key={`${line.productId}:${line.variantId ?? ''}`} className="box-line">
                   <div className="box-line-info">
                     <span className="box-line-name">{product.name}</span>
+                    {chosen && <span className="box-line-variant">{chosen.label}</span>}
                     <span className="box-line-price num">
-                      {formatARS(unit)} c/u · <strong className="num">{formatARS(unit * line.quantity)}</strong>
+                      {formatARS(unit)}
                     </span>
                   </div>
                   <div className="box-line-controls">
                     <Stepper
-                      name={product.name}
+                      name={chosen ? `${product.name}, ${chosen.label}` : product.name}
                       quantity={line.quantity}
-                      max={productAvailable(product)}
-                      onChange={(q) => onChange(product.id, q)}
+                      max={chosen ? availableStock(chosen) : productAvailable(product)}
+                      onChange={(q) => onChange(product.id, q, line.variantId)}
                     />
                     <button
                       type="button"
                       className="box-remove"
-                      aria-label={`Sacar ${product.name} de la caja`}
-                      onClick={() => onChange(product.id, 0)}
+                      aria-label={`Sacar ${chosen ? `${product.name}, ${chosen.label}` : product.name} de la caja`}
+                      onClick={() => onChange(product.id, 0, line.variantId)}
                     >
                       <TrashIcon />
                     </button>
@@ -143,5 +180,6 @@ export function BoxPanel({ lines, products, units, total, open, onToggle, onChan
         </a>
       </div>
     </aside>
+    </>
   );
 }

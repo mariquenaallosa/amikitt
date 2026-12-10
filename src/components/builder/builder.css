@@ -1399,3 +1399,302 @@ html:has(.builder[data-has-items]) {
     transition: none;
   }
 }
+
+/* The option chosen for a line in the box. */
+.box-line-variant {
+  display: block;
+  font-size: var(--text-xs);
+  color: var(--n-700);
+}
+
+/* Phone: the dim layer behind the open box; tapping it closes the box. */
+.box-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--z-sticky, 30) - 1);
+  background: rgb(21 23 58 / 0.45);
+}
+
+@media (min-width: 64rem) {
+  .box-backdrop {
+    display: none;
+  }
+}
+
+/* ==========================================================================
+   Product card (mobile first): photo, name, price and ONE action.
+   Options and quantities live in the sheet below, never inside the card.
+   ========================================================================== */
+
+.product {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  grid-template-areas:
+    'photo head'
+    'photo meta'
+    'pick pick';
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  align-items: center;
+  padding: var(--space-3);
+}
+
+.product-photo {
+  grid-area: photo;
+  align-self: start;
+  width: 4.5rem;
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.product-photo-label {
+  display: none;
+}
+
+.product-body {
+  display: contents;
+}
+
+.product-head {
+  grid-area: head;
+  align-self: end;
+  margin: 0;
+}
+
+.product-meta {
+  grid-area: meta;
+  align-self: start;
+  margin: 0;
+}
+
+.product-pick {
+  grid-area: pick;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.product-chosen {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--ink-deep);
+}
+
+.product-pick .product-add {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+  font-size: var(--text-sm);
+}
+
+.product-pick .product-chosen + .product-add {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 var(--space-4);
+  background: #ffffff;
+  border: 1.5px solid var(--ink-deep);
+}
+
+@media (min-width: 48rem) {
+  /* Tablet and up: the classic vertical card with a big photo. */
+  .product {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .product-photo {
+    width: 100%;
+    border-bottom: 1px solid var(--paper-border);
+    border-radius: 0;
+  }
+
+  .product-photo-label {
+    display: block;
+  }
+
+  .product-body {
+    display: flex;
+  }
+
+  .product-pick {
+    margin-top: var(--space-2);
+    flex-wrap: wrap;
+  }
+}
+
+/* ==========================================================================
+   Options sheet: a native <dialog>. Bottom sheet on phones, centred card on
+   larger screens. Focus trap, Escape and inert background come from the browser.
+   ========================================================================== */
+
+.sheet {
+  position: fixed;
+  inset: auto 0 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: min(88dvh, 40rem);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink-deep);
+  background: #ffffff;
+  border: 0;
+  border-radius: var(--radius-lg, 1.25rem) var(--radius-lg, 1.25rem) 0 0;
+  box-shadow: 0 -8px 32px rgb(27 26 58 / 0.25);
+}
+
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+  animation: sheet-in 220ms var(--ease-out, ease-out);
+}
+
+.sheet::backdrop {
+  background: rgb(21 23 58 / 0.5);
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.sheet-grab {
+  flex: none;
+  width: 2.5rem;
+  height: 0.3rem;
+  margin: 0.6rem auto 0;
+  border-radius: var(--radius-pill);
+  background: var(--n-300);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-2);
+}
+
+.sheet-head h3 {
+  font-size: var(--text-lg, 1.125rem);
+  line-height: 1.2;
+}
+
+.sheet-price {
+  margin: 0.15rem 0 0;
+  font-size: var(--text-sm);
+  color: var(--n-700);
+}
+
+.sheet-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin: -0.25rem -0.5rem 0 0;
+  padding: 0;
+  font: inherit;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--ink-deep);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.sheet-close:hover {
+  background: var(--paper-warm-shade);
+}
+
+.sheet-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.sheet-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 3.75rem;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--paper-border);
+}
+
+.sheet-row-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+
+.sheet-row-note {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--n-700);
+}
+
+.sheet-row .stepper {
+  gap: var(--space-2);
+}
+
+.sheet-row .stepper-btn {
+  width: 2.75rem;
+  height: 2.75rem;
+}
+
+.sheet-row .stepper-qty {
+  min-width: 2rem;
+  font-size: var(--text-lg, 1.125rem);
+}
+
+.sheet-foot {
+  flex: none;
+  padding: var(--space-3) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--paper-border);
+  background: #ffffff;
+}
+
+.sheet-foot .product-add {
+  min-height: 3rem;
+  font-size: var(--text-base);
+}
+
+@media (min-width: 48rem) {
+  .sheet {
+    inset: 0;
+    margin: auto;
+    width: min(26rem, calc(100% - 2rem));
+    border-radius: var(--radius-lg, 1.25rem);
+    box-shadow: 0 16px 48px rgb(27 26 58 / 0.3);
+  }
+
+  .sheet-grab {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet[open] {
+    animation: none;
+  }
+}
