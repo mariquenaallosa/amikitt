@@ -120,20 +120,30 @@ export function buildOrderDraft(input: {
         .filter((item) => item.kitId === kit.id)
         .map((item) => ({ productId: item.productId, quantity: item.quantity, variantId: input.lines.find((line) => line.productId === item.productId)?.variantId }))
     : input.lines;
+  // One group per product and variant; a custom order can split a product across variants.
   const merged = new Map<string, CustomKitLine>();
   for (const line of rawLines) {
-    const current = merged.get(line.productId);
-    merged.set(line.productId, { productId: line.productId, quantity: (current?.quantity ?? 0) + line.quantity, variantId: line.variantId ?? current?.variantId });
+    const key = `${line.productId}\u0000${line.variantId ?? ''}`;
+    const current = merged.get(key);
+    merged.set(key, { productId: line.productId, quantity: (current?.quantity ?? 0) + line.quantity, variantId: line.variantId });
   }
+  // A product's groups become one item, so the order keeps one line per product with its assignments.
+  const groups = new Map<string, CustomKitLine[]>();
+  for (const line of merged.values()) groups.set(line.productId, [...(groups.get(line.productId) ?? []), line]);
   const items: OrderDraftItem[] = [];
-  for (const line of merged.values()) {
-    const product = productsById.get(line.productId);
+  for (const [productId, productLines] of groups) {
+    const product = productsById.get(productId);
     if (!product || !product.active) return { ok: false, code: 'unknown_product' };
-    if (source.type === 'custom' && !line.variantId) return { ok: false, code: 'variant_required' };
-    if (line.variantId && !product.variants.some((variant) => variant.id === line.variantId)) return { ok: false, code: 'unknown_variant' };
-    const assignments = allocateVariants(product, line.quantity, line.variantId);
-    if (!assignments) return { ok: false, code: 'insufficient_stock' };
-    items.push({ productId: product.id, productName: product.name, quantity: line.quantity, unitPrice: product.price, lineTotal: product.price * line.quantity, assignments });
+    const assignments: VariantAssignment[] = [];
+    for (const line of productLines) {
+      if (source.type === 'custom' && !line.variantId) return { ok: false, code: 'variant_required' };
+      if (line.variantId && !product.variants.some((variant) => variant.id === line.variantId)) return { ok: false, code: 'unknown_variant' };
+      const allocated = allocateVariants(product, line.quantity, line.variantId);
+      if (!allocated) return { ok: false, code: 'insufficient_stock' };
+      assignments.push(...allocated);
+    }
+    const quantity = productLines.reduce((sum, line) => sum + line.quantity, 0);
+    items.push({ productId: product.id, productName: product.name, quantity, unitPrice: product.price, lineTotal: product.price * quantity, assignments });
   }
   const total = kit ? kit.price : items.reduce((sum, item) => sum + item.lineTotal, 0);
   return { ok: true, draft: { kind: source.type, kitTemplateId: kit?.id, kitName: kit?.name, kitPrice: kit?.price, items, total } };

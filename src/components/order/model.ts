@@ -8,6 +8,8 @@ export interface SummaryLine {
   /** Only shown for custom kits, where the total is the sum of the lines. */
   unitPrice?: number;
   example?: boolean;
+  /** The option (aroma, flavour, shade) the customer chose for this line, when they chose one. */
+  variant?: string;
 }
 
 export interface SummaryModel {
@@ -56,11 +58,12 @@ export function summaryFromLines(lines: CustomKitLine[], products: Product[]): S
     const unitPrice = product && product.variants.length > 0 ? productPrice(product) : undefined;
     if (unitPrice !== undefined) total += unitPrice * line.quantity;
     return {
-      key: line.productId,
+      key: `${line.productId}:${line.variantId ?? ''}`,
       name: product?.name ?? MISSING_PRODUCT,
       quantity: line.quantity,
       unitPrice,
       example: product?.example,
+      variant: product?.variants.find((candidate) => candidate.id === line.variantId)?.label,
     };
   });
   return { kind: 'custom', title: 'Kit armado por vos', lines: rows, total };
@@ -73,11 +76,27 @@ export function summaryFromOrder(order: Order, products: Product[]): SummaryMode
     kind: order.kind,
     title: order.kind === 'kit' ? (order.kitName ?? 'Kit armado') : 'Kit armado por vos',
     total: order.total,
-    lines: order.items.map((item) => ({
-      key: item.productId,
-      name: item.productName,
-      quantity: item.quantity,
-      example: lookup.get(item.productId)?.example,
-    })),
+    lines: order.items.flatMap((item) => orderLines(item, lookup.get(item.productId)?.example)),
   };
+}
+
+/**
+ * One line per variant the customer chose; units nobody chose a variant for stay in a line of their own.
+ * Variants the system or the team assigned are not shown as the customer's.
+ */
+function orderLines(item: Order['items'][number], example: boolean | undefined): SummaryLine[] {
+  const chosen = (item.assignments ?? []).filter((assignment) => assignment.selectedBy === 'customer');
+  if (chosen.length === 0) {
+    return [{ key: item.productId, name: item.productName, quantity: item.quantity, example }];
+  }
+  const lines: SummaryLine[] = chosen.map((assignment) => ({
+    key: `${item.productId}:${assignment.variantId}`,
+    name: item.productName,
+    quantity: assignment.quantity,
+    example,
+    variant: assignment.variantLabel,
+  }));
+  const rest = item.quantity - chosen.reduce((sum, assignment) => sum + assignment.quantity, 0);
+  if (rest > 0) lines.push({ key: item.productId, name: item.productName, quantity: rest, example });
+  return lines;
 }

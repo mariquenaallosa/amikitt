@@ -1,4 +1,4 @@
-import { findShortages } from '../domain';
+import { aggregateLines, findShortages } from '../domain';
 import type { CustomKitLine, CustomerInput, Order, Shortage } from '../domain';
 import { ApiError } from './api';
 import { submitCheckout } from './apiRepository';
@@ -65,15 +65,9 @@ function forgetCheckoutKey(storage: StorageLike | null): void {
   }
 }
 
-/** Draft lines merged per product, keeping the variant the customer chose. */
+/** Draft lines merged per product and variant, so a product split across variants stays split. */
 function draftLines(storage: StorageLike | null): CustomKitLine[] {
-  const merged = new Map<string, CustomKitLine>();
-  for (const line of getDraft(storage)?.lines ?? []) {
-    if (!Number.isInteger(line.quantity) || line.quantity <= 0) continue;
-    const current = merged.get(line.productId);
-    merged.set(line.productId, { productId: line.productId, quantity: (current?.quantity ?? 0) + line.quantity, variantId: line.variantId ?? current?.variantId });
-  }
-  return [...merged.values()];
+  return aggregateLines(getDraft(storage)?.lines ?? []);
 }
 
 /**

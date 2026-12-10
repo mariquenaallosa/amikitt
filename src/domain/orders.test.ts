@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceOrder,
   allocateVariants,
+  buildOrderDraft,
   cancelOrder,
   confirmOrder,
   createCustomOrder,
@@ -83,6 +84,52 @@ describe('createKitOrder', () => {
     expect(() =>
       createKitOrder(kit, recipe, catalog(), { ...customer, fulfillment: 'delivery' }, meta),
     ).toThrow(/address/i);
+  });
+});
+
+describe('buildOrderDraft with several variants of one product', () => {
+  const base = { source: { type: 'custom' as const }, products: catalog(), kits: [], kitItems: [] };
+
+  it('turns two variant lines into one item split across them', () => {
+    const result = buildOrderDraft({
+      ...base,
+      lines: [
+        { productId: 'balm', quantity: 2, variantId: 'balm-coco' },
+        { productId: 'balm', quantity: 1, variantId: 'balm-aloe' },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.draft.items).toHaveLength(1);
+    expect(result.draft.items[0].quantity).toBe(3);
+    expect(result.draft.items[0].assignments).toEqual([
+      { variantId: 'balm-coco', variantLabel: 'balm-coco', quantity: 2, selectedBy: 'customer' },
+      { variantId: 'balm-aloe', variantLabel: 'balm-aloe', quantity: 1, selectedBy: 'customer' },
+    ]);
+    expect(result.draft.total).toBe(9000);
+  });
+
+  it('adds the lines of the same variant together', () => {
+    const result = buildOrderDraft({
+      ...base,
+      lines: [
+        { productId: 'balm', quantity: 1, variantId: 'balm-coco' },
+        { productId: 'balm', quantity: 1, variantId: 'balm-coco' },
+      ],
+    });
+    expect(result.ok && result.draft.items[0].assignments).toEqual([
+      { variantId: 'balm-coco', variantLabel: 'balm-coco', quantity: 2, selectedBy: 'customer' },
+    ]);
+  });
+
+  it('refuses a variant line beyond that variant stock even if the product has more in total', () => {
+    const result = buildOrderDraft({ ...base, lines: [{ productId: 'balm', quantity: 2, variantId: 'balm-aloe' }] });
+    expect(result).toEqual({ ok: false, code: 'insufficient_stock' });
+  });
+
+  it('still asks for a variant on every custom line', () => {
+    const result = buildOrderDraft({ ...base, lines: [{ productId: 'balm', quantity: 1, variantId: 'balm-coco' }, { productId: 'balm', quantity: 1 }] });
+    expect(result).toEqual({ ok: false, code: 'variant_required' });
   });
 });
 

@@ -126,6 +126,45 @@ describe('aggregateLines', () => {
       ]),
     ).toEqual([{ productId: 'a', quantity: 3 }]);
   });
+
+  it('keeps one line per product and variant', () => {
+    expect(
+      aggregateLines([
+        { productId: 'a', quantity: 1, variantId: 'a-aloe' },
+        { productId: 'a', quantity: 2, variantId: 'a-aloe' },
+        { productId: 'a', quantity: 1, variantId: 'a-coco' },
+        { productId: 'a', quantity: 2 },
+        { productId: 'b', quantity: 1 },
+      ]),
+    ).toEqual([
+      { productId: 'a', quantity: 3, variantId: 'a-aloe' },
+      { productId: 'a', quantity: 1, variantId: 'a-coco' },
+      { productId: 'a', quantity: 2 },
+      { productId: 'b', quantity: 1 },
+    ]);
+  });
+});
+
+describe('findShortages by variant', () => {
+  const lip = product('lip', [variant('lip-coco', 'lip', 3), variant('lip-lav', 'lip', 2)], 'Bálsamo labial');
+
+  it('reports a variant that cannot cover its line even when the product has more in total', () => {
+    expect(findShortages([{ productId: 'lip', quantity: 4, variantId: 'lip-lav' }], [lip])).toEqual([
+      { productId: 'lip', name: 'Bálsamo labial (lip-lav)', required: 4, available: 2 },
+    ]);
+  });
+
+  it('accepts lines that each fit their own variant', () => {
+    expect(
+      findShortages(
+        [
+          { productId: 'lip', quantity: 3, variantId: 'lip-coco' },
+          { productId: 'lip', quantity: 2, variantId: 'lip-lav' },
+        ],
+        [lip],
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('findShortages', () => {

@@ -41,6 +41,7 @@ export function OrderSummary({ model, actions, headingId = 'resumen-titulo' }: P
             <span className="receipt-name">
               {line.name}
               {line.example && <span className="tag-example">Ejemplo</span>}
+              {line.variant && <span className="receipt-variant">{line.variant}</span>}
             </span>
             {line.unitPrice !== undefined && (
               <span className="receipt-money num">{formatARS(line.unitPrice * line.quantity)}</span>
@@ -54,7 +55,7 @@ export function OrderSummary({ model, actions, headingId = 'resumen-titulo' }: P
           &ldquo;Ejemplo&rdquo; marca productos de muestra: el catálogo final se confirma por WhatsApp.
         </p>
       )}
-      {!isKit && (
+      {!isKit && model.lines.some((line) => !line.variant) && (
         <p className="receipt-fine">
           Si un producto viene en varias opciones (aroma, sabor o tono), elegimos una al armar tu caja y te lo
           confirmamos por WhatsApp.

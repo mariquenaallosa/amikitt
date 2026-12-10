@@ -842,3 +842,12 @@
     animation: none !important;
   }
 }
+
+/* The option the customer chose for a line (aroma, flavour, shade). */
+.receipt-variant {
+  display: block;
+  margin-top: 0.15rem;
+  font-weight: 400;
+  font-size: var(--text-xs);
+  color: var(--n-700);
+}

@@ -67,6 +67,19 @@ describe('placeOrder', () => {
     expect(storage.getItem(CHECKOUT_KEY)).toBeNull();
   });
 
+  it('posts one line per variant when the customer split a product', async () => {
+    const { storage, repo } = setup();
+    setDraft(storage, { lines: [{ productId: 'balm', quantity: 3, variantId: 'balm-a' }, { productId: 'balm', quantity: 2, variantId: 'balm-b' }] });
+    const fetchMock = vi.fn().mockResolvedValue(json({ order, confirmationToken: 'tok', replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+    await placeOrder({ repo, storage, source: { type: 'custom' }, input });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.lines).toEqual([
+      { productId: 'balm', quantity: 3, variantId: 'balm-a' },
+      { productId: 'balm', quantity: 2, variantId: 'balm-b' },
+    ]);
+  });
+
   it('posts a kit recipe and keeps the builder draft', async () => {
     const { storage, repo } = setup();
     setDraft(storage, { lines: [{ productId: 'cream', quantity: 1, variantId: 'cream-a' }] });

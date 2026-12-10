@@ -1,4 +1,4 @@
-import { productAvailable } from './availability';
+import { availableStock, productAvailable } from './availability';
 import type { CustomKitLine } from './pricing';
 import type { CustomerInput } from './orders';
 import type { Product } from './types';
@@ -94,14 +94,23 @@ export function guardSubmit(input: { honeypot: string; lastAttemptAt: number | n
   return { allowed: true };
 }
 
-/** Merges duplicated products and drops invalid quantities, keeping first-seen order. */
+/**
+ * Merges duplicated lines and drops invalid quantities, keeping first-seen order. A line is a product
+ * plus the variant the customer chose, so 3 lavender and 2 aloe of one product stay two lines.
+ */
 export function aggregateLines(lines: CustomKitLine[]): CustomKitLine[] {
-  const totals = new Map<string, number>();
+  const merged = new Map<string, CustomKitLine>();
   for (const line of lines) {
     if (!Number.isInteger(line.quantity) || line.quantity <= 0) continue;
-    totals.set(line.productId, (totals.get(line.productId) ?? 0) + line.quantity);
+    const key = `${line.productId}\u0000${line.variantId ?? ''}`;
+    const current = merged.get(key);
+    merged.set(key, {
+      productId: line.productId,
+      quantity: (current?.quantity ?? 0) + line.quantity,
+      ...(line.variantId ? { variantId: line.variantId } : {}),
+    });
   }
-  return [...totals].map(([productId, quantity]) => ({ productId, quantity }));
+  return [...merged.values()];
 }
 
 export interface Shortage {
@@ -112,18 +121,35 @@ export interface Shortage {
 }
 
 /**
- * Products that the current catalog can no longer cover. Used both when the page
- * opens and again right before the order is saved, because stock moves meanwhile.
+ * What the current catalog can no longer cover. Used both when the page opens and again right before
+ * the order is saved, because stock moves meanwhile. A chosen variant is checked against its own stock;
+ * otherwise the product's total is.
  */
 export function findShortages(lines: CustomKitLine[], products: Product[]): Shortage[] {
   const byId = new Map(products.map((p) => [p.id, p]));
+  const perProduct = new Map<string, CustomKitLine[]>();
+  for (const line of aggregateLines(lines)) {
+    perProduct.set(line.productId, [...(perProduct.get(line.productId) ?? []), line]);
+  }
   const shortages: Shortage[] = [];
-  for (const { productId, quantity } of aggregateLines(lines)) {
+  for (const [productId, productLines] of perProduct) {
     const product = byId.get(productId);
-    const available = product && product.active ? productAvailable(product) : 0;
-    if (available < quantity) {
-      shortages.push({ productId, name: product?.name ?? 'Un producto', required: quantity, available });
+    const active = product !== undefined && product.active;
+    const name = product?.name ?? 'Un producto';
+    const short: Shortage[] = [];
+    for (const { quantity, variantId } of productLines) {
+      if (!variantId) continue;
+      const variant = active ? product.variants.find((candidate) => candidate.id === variantId) : undefined;
+      const available = variant ? availableStock(variant) : 0;
+      if (available < quantity) short.push({ productId, name: variant ? `${name} (${variant.label})` : name, required: quantity, available });
     }
+    if (short.length > 0) {
+      shortages.push(...short);
+      continue;
+    }
+    const required = productLines.reduce((sum, line) => sum + line.quantity, 0);
+    const available = active ? productAvailable(product) : 0;
+    if (available < required) shortages.push({ productId, name, required, available });
   }
   return shortages;
 }
