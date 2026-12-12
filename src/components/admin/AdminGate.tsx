@@ -223,6 +223,7 @@ export function AdminGate({ children }: { children: Children }) {
           <button type="submit" className="ad-btn ad-login-row" data-kind="primary" disabled={submitting} aria-busy={submitting || undefined}>
             {submitting ? 'Entrando…' : 'Entrar'}
           </button>
+          <img className="ad-login-photo-mobile" src="/img/kit-box-avocado-sunscreen-perfume.jpg" alt="" width="960" height="1280" />
         </form>
       </div>
       <p className="ad-login-foot">AmiKit · Posadas, Misiones</p>
