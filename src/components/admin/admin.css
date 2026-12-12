@@ -1364,6 +1364,76 @@ fieldset.assign-item {
   color: var(--ink-deep);
 }
 
+/* Free-plan usage meters + alert (admin home) --------------------------------------------------- */
+
+.usage {
+  max-width: 40rem;
+  margin-top: var(--space-6);
+}
+.usage h2 {
+  margin-bottom: var(--space-3);
+}
+.usage-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid #e5cf7a;
+  border-radius: var(--radius-md);
+  background: #fff8db;
+  color: #5c4a00;
+  font-weight: 700;
+}
+.usage-alert[data-level='crit'] {
+  border-color: var(--danger);
+  background: #fdecea;
+  color: var(--danger);
+}
+.usage-meters {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.usage-meter-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.usage-meter-label .num {
+  color: var(--text-soft);
+  font-weight: 400;
+  text-align: right;
+}
+.usage-bar {
+  display: block;
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--n-100);
+  overflow: hidden;
+}
+.usage-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+}
+.usage-bar-fill[data-level='warn'] {
+  background: #d9a400;
+}
+.usage-bar-fill[data-level='crit'] {
+  background: var(--danger);
+}
+.usage-note {
+  margin-top: var(--space-3);
+}
+
 .admin .num,
 .admin table {
   font-variant-numeric: tabular-nums;

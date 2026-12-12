@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { LOW_STOCK_THRESHOLD } from '../../config';
+import { apiFetch } from '../../data/api';
 import { adminCounters, formatARS } from '../../domain';
 import { AdminGate } from './AdminGate';
 import type { AdminSessionUser } from './AdminGate';
@@ -40,6 +42,106 @@ function AlertIcon() {
       <path d="M12 3.5 21 20H3z" />
       <path d="M12 10v4.5M12 17.2v.01" />
     </svg>
+  );
+}
+
+interface Usage {
+  limits: { dbStorageBytes: number; r2StorageBytes: number; d1WritesPerDay: number };
+  dbBytes: number | null;
+  images: { objects: number; bytes: number; truncated: boolean };
+  ordersTotal: number;
+  ordersLast24h: number;
+  movementsLast24h: number;
+  writesLast24hApprox: number;
+  products: number;
+  kits: number;
+  variants: number;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let value = bytes;
+  let unit = -1;
+  do {
+    value /= 1024;
+    unit += 1;
+  } while (value >= 1024 && unit < units.length - 1);
+  return `${value.toFixed(value >= 10 ? 0 : 1).replace('.', ',')} ${units[unit]}`;
+}
+
+const usageLevel = (pct: number) => (pct >= 90 ? 'crit' : pct >= 70 ? 'warn' : 'ok');
+
+/** Free-plan meters measured from the app's own data; alerts at 70%+ of each ceiling. */
+function UsagePanel() {
+  const [usage, setUsage] = useState<Usage | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void apiFetch<Usage>('/api/admin/usage')
+      .then((data) => {
+        if (alive) setUsage(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!usage) return null;
+
+  const meters = [
+    usage.dbBytes === null
+      ? null
+      : {
+          label: 'Base de datos',
+          pct: Math.min(100, Math.round((usage.dbBytes / usage.limits.dbStorageBytes) * 100)),
+          detail: `${formatBytes(usage.dbBytes)} de 5 GB`,
+        },
+    {
+      label: 'Imágenes',
+      pct: Math.min(100, Math.round((usage.images.bytes / usage.limits.r2StorageBytes) * 100)),
+      detail: `${usage.images.objects}${usage.images.truncated ? '+' : ''} archivos · ${formatBytes(usage.images.bytes)} de 10 GB`,
+    },
+    {
+      label: 'Escrituras (24 h, aprox.)',
+      pct: Math.min(100, Math.round((usage.writesLast24hApprox / usage.limits.d1WritesPerDay) * 100)),
+      detail: `${usage.writesLast24hApprox.toLocaleString('es-AR')} de 100.000/día`,
+    },
+  ].filter((meter) => meter !== null);
+
+  const alert = meters.find((meter) => usageLevel(meter.pct) !== 'ok');
+
+  return (
+    <section className="usage" aria-labelledby="usage-title">
+      <h2 id="usage-title">Uso del plan gratuito</h2>
+      {alert && (
+        <p className="usage-alert" data-level={usageLevel(alert.pct)} role="alert">
+          <AlertIcon />
+          <span>
+            {usageLevel(alert.pct) === 'crit' ? 'Límite casi alcanzado: ' : 'Cerca del límite gratuito: '}
+            {alert.label} al {alert.pct}%.
+          </span>
+        </p>
+      )}
+      <ul className="usage-meters">
+        {meters.map((meter) => (
+          <li key={meter.label}>
+            <div className="usage-meter-label">
+              <span>{meter.label}</span>
+              <span className="num">{meter.detail}</span>
+            </div>
+            <span className="usage-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={meter.pct} aria-label={`${meter.label}: ${meter.detail}`}>
+              <span className="usage-bar-fill" data-level={usageLevel(meter.pct)} style={{ width: `${meter.pct}%` }} />
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="ad-hint usage-note">
+        Pedidos totales: {usage.ordersTotal.toLocaleString('es-AR')} · últimas 24 h: {usage.ordersLast24h.toLocaleString('es-AR')}. Las lecturas de la base y las visitas al sitio no se
+        pueden medir desde la app: están en el dashboard de Cloudflare (Workers/Pages y D1).
+      </p>
+    </section>
   );
 }
 
@@ -115,6 +217,7 @@ function Content({ user }: { user: AdminSessionUser }) {
           </li>
         )}
       </ul>
+      <UsagePanel />
     </div>
   );
 }
