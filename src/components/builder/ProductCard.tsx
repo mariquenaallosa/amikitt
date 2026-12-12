@@ -21,22 +21,12 @@ function photoOf(product: Product, lines: CustomKitLine[]): string | null {
 function PhotoPlaceholder() {
   return (
     <div className="product-photo-placeholder">
-      <svg viewBox="0 0 160 160" aria-hidden="true" focusable="false" className="placeholder-svg">
-        <rect width="160" height="160" fill="#f4f6fd" />
-        <circle cx="80" cy="80" r="54" fill="#e7ebf8" opacity="0.8" />
-        {/* Miniature yellow box */}
-        <rect x="52" y="66" width="56" height="42" rx="4" fill="#f5d90a" stroke="#1b1a3a" strokeWidth="2" />
-        <rect x="74" y="66" width="12" height="42" fill="#1f3fbf" />
-        {/* Lid */}
-        <rect x="48" y="58" width="64" height="12" rx="3" fill="#f5d90a" stroke="#1b1a3a" strokeWidth="2" />
-        <rect x="74" y="58" width="12" height="12" fill="#1f3fbf" />
-        {/* Ribbon bow */}
-        <path d="M80 58 C72 48 64 54 78 57 Z" fill="#1f3fbf" stroke="#1b1a3a" strokeWidth="1.5" />
-        <path d="M80 58 C88 48 96 54 82 57 Z" fill="#1f3fbf" stroke="#1b1a3a" strokeWidth="1.5" />
-        <circle cx="80" cy="58" r="3" fill="#c0e64c" />
-        {/* Confetti & sparkles */}
-        <text x="116" y="54" fontSize="14" fill="#1f3fbf" fontWeight="bold">✦</text>
-        <text x="34" y="76" fontSize="12" fill="#c0e64c" fontWeight="bold">✦</text>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="placeholder-svg">
+        <rect x="3" y="8" width="18" height="4" rx="1" />
+        <path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8" />
+        <path d="M12 8v13" />
+        <path d="M12 8s-4.5.2-4.5-2.3C7.5 3.4 10 3 11 5c.6 1.2 1 3 1 3Z" />
+        <path d="M12 8s4.5.2 4.5-2.3C16.5 3.4 14 3 13 5c-.6 1.2-1 3-1 3Z" />
       </svg>
       <span className="product-photo-label">Foto próximamente</span>
     </div>

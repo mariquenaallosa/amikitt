@@ -16,6 +16,9 @@ html {
   html {
     scroll-behavior: smooth;
   }
+  html:has(:focus-visible) {
+    scroll-behavior: auto;
+  }
 }
 
 body {
@@ -99,6 +102,7 @@ select {
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--paper-warm) !important;
   border-radius: var(--radius-sm);
 }
 

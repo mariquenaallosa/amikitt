@@ -218,8 +218,6 @@ export default function Builder() {
         <BuilderProgress units={units} boxOpen={open} onOpenBox={() => setOpen(true)} />
 
         <div className="builder-intro">
-          <span className="builder-eyebrow">Personalización total</span>
-          <h1>Armá tu kit</h1>
           <p>
             Elegí los productos y mirá el total mientras sumás. El precio es la suma de lo que elijas, sin costo extra por la caja.
           </p>

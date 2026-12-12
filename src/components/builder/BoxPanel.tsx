@@ -18,7 +18,7 @@ interface Props {
   onClear: () => void;
 }
 
-export const ORDER_HREF = '/pedido?source=custom';
+export const ORDER_HREF = '/pedido';
 
 function unitsText(units: number): string {
   return units === 1 ? '1 producto' : `${units} productos`;

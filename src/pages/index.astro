@@ -1,9 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
-import InstagramIcon from '../components/InstagramIcon.astro';
 import Sticker from '../components/ui/Sticker.astro';
 import WaveDivider from '../components/ui/WaveDivider.astro';
-import PublicHomeKits from '../components/catalog/PublicHomeKits';
 
 // Experiment: the home rebuilt to the taste-skill rules (no tilt, no captions under photos,
 // real icons, calmer vertical rhythm, equal content edges) on top of the original look:
@@ -17,20 +15,24 @@ const gallery = [
   { src: '/img/kit-holo-pouches-christmas-tag.jpg', alt: 'Tres bolsitas holográficas rosadas con lip oil, bálsamos, limas de uñas, broches de flor y una tarjeta de Feliz Navidad' },
 ];
 
+// Fixed size cards: the home sells the three sizes; real prices and stock live in /kits.
+const sizes = [
+  { slug: 'mini', name: 'Mini', sticker: 'Ideal para agradecer', stickerVariant: 'yellow' as const, stickerTilt: -2, tagline: 'Compacto y ágil', description: 'El detalle perfecto para dar las gracias, un mimo express o celebrar un momento cercano.', highlight: false, cta: 'Ver opciones Mini' },
+  { slug: 'medio', name: 'Medio', sticker: 'El favorito', stickerVariant: 'lime' as const, stickerTilt: 2, tagline: 'Equilibrio y variedad', description: 'La combinación más elegida: rutina de cuidado diario con una cuidada selección de productos.', highlight: true, cta: 'Ver opciones Medio' },
+  { slug: 'premium', name: 'Premium', sticker: 'Para sorprender', stickerVariant: 'yellow' as const, stickerTilt: -1.5, tagline: 'Abundante y exclusivo', description: 'Nuestra experiencia de cuidado personal más completa y curada, pensada para ocasiones memorables.', highlight: false, cta: 'Ver opciones Premium' },
+];
+
 const steps = [
   { title: 'Elegís o armás', text: 'Tomá un kit prediseñado o armá el tuyo producto por producto, con el total a la vista.' },
   { title: 'Te escribimos por WhatsApp', text: 'Mandás el pedido y coordinamos dedicatoria, día y horario.' },
   { title: 'Lo confirmamos y lo entregamos', text: 'Confirmamos el stock, armamos la caja con viruta y cinta, y te la llevamos.' },
 ];
-
-const facts = [
-  { title: 'Entrega solo en Posadas', text: 'Acordamos día, franja horaria y punto de entrega por WhatsApp.', icon: 'pin' },
-  { title: 'Transferencia o efectivo', text: 'Pagás por transferencia anticipada o en efectivo al recibir. Sin cargos extra.', icon: 'cash' },
-  { title: 'Stock confirmado al momento', text: 'Antes de armar la caja te confirmamos qué productos hay disponibles.', icon: 'check' },
-];
 ---
 
-<Base>
+<Base
+  title="AmiKit | Kits de cuidado personal en Posadas"
+  description="Kits armados en Posadas: tres tamaños, productos reales y entrega en mano. Elegí uno o armá el tuyo."
+>
   <section class="hero" aria-labelledby="hero-h">
     <div class="container hero-grid">
       <div class="hero-copy" data-enter>
@@ -42,7 +44,6 @@ const facts = [
           <a class="btn btn-primary" href="/armar">Armá tu kit</a>
           <a class="btn btn-outline" href="/kits">Ver kits armados</a>
         </div>
-        <div class="hero-fact"><PublicHomeKits client:only="react" part="cheapest" /></div>
       </div>
       <div class="hero-photo" data-enter>
         <picture>
@@ -66,7 +67,30 @@ const facts = [
         <h2 id="tamanos">Tres tamaños de kit para regalar</h2>
         <p class="section-lead">Cajas armadas con productos de cuidado personal, sin elecciones eternas.</p>
       </div>
-      <PublicHomeKits client:only="react" part="cards" />
+      <div class="cards-grid">
+        {
+          sizes.map((s) => (
+            <article class:list={['kit-card', `card-${s.slug}`, s.highlight && 'is-featured']}>
+              <div class="card-header">
+                <Sticker variant={s.stickerVariant} tilt={s.stickerTilt}>
+                  {s.sticker}
+                </Sticker>
+              </div>
+              <div class="card-main">
+                <h3 class="card-title">{s.name}</h3>
+                <p class="card-tagline">{s.tagline}</p>
+                <p class="card-desc">{s.description}</p>
+              </div>
+              <div class="card-footer">
+                <a href={`/kits#${s.slug}`} class="btn btn-primary card-action-btn">
+                  <span>{s.cta}</span>
+                  <span aria-hidden="true">→</span>
+                </a>
+              </div>
+            </article>
+          ))
+        }
+      </div>
     </section>
 
     <section class="how container" aria-labelledby="como">
@@ -89,36 +113,8 @@ const facts = [
             ))
           }
         </ol>
+        <p class="how-note">Entrega en Posadas, pago por transferencia o efectivo.</p>
       </div>
-    </section>
-
-    <section class="facts container" aria-labelledby="entrega">
-      <div class="section-intro">
-        <h2 id="entrega">Entrega y pago</h2>
-        <p class="section-lead">Cuentas claras, coordinadas con vos por WhatsApp.</p>
-      </div>
-      <ul class="facts-grid" role="list">
-        {
-          facts.map((fact) => (
-            <li class="fact-card">
-              <span class="icon-tile" aria-hidden="true">
-                {fact.icon === 'pin' && (
-                  <svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z M12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z" /></svg>
-                )}
-                {fact.icon === 'cash' && (
-                  <svg viewBox="0 0 24 24"><path d="M3 6h18v12H3z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M6 9v.01 M18 15v.01" /></svg>
-                )}
-                {fact.icon === 'check' && (
-                  <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-                )}
-              </span>
-              <h3>{fact.title}</h3>
-              <p>{fact.text}</p>
-            </li>
-          ))
-        }
-      </ul>
-      <p class="fine">Las fotos son referencias: el contenido final de cada caja se confirma según stock.</p>
     </section>
 
     <section class="gallery container" aria-labelledby="galeria">
@@ -140,10 +136,6 @@ const facts = [
           ))
         }
       </ul>
-      <a class="instagram-cta" href="https://www.instagram.com/amikitmisiones/" rel="noopener" target="_blank">
-        <InstagramIcon size={20} />
-        <span>Más armados en @amikitmisiones</span>
-      </a>
     </section>
 
     <WaveDivider fill="var(--blue)" />
@@ -153,7 +145,7 @@ const facts = [
     <div class="container closing-inner">
       <div class="closing-copy">
         <h2 id="cierre">Armemos tu próximo regalo</h2>
-        <p class="closing-lead">Elegí un kit armado o creá una combinación propia en minutos. Te asesoramos por WhatsApp.</p>
+        <p class="closing-lead">Contanos para quién es y te armamos una opción en el día.</p>
       </div>
       <div class="closing-actions">
         <a class="btn btn-primary" href="/armar">Armá tu kit</a>
@@ -197,16 +189,12 @@ const facts = [
     flex-wrap: wrap;
     gap: var(--space-3);
   }
-  .hero-fact :global(.hero-sticker) {
-    display: inline-block;
-    font-size: var(--text-base);
-  }
   .hero-photo {
     margin: 0;
     border-radius: var(--radius-lg);
     overflow: hidden;
-    aspect-ratio: 4 / 5;
-    max-height: 62svh;
+    aspect-ratio: 3 / 4;
+    max-width: calc(62svh * 0.75);
     width: 100%;
     justify-self: center;
     box-shadow: var(--shadow-md);
@@ -245,7 +233,7 @@ const facts = [
     line-height: 1.5;
   }
 
-  /* Kit cards (rendered by the catalog component): the original white boxes. */
+  /* Kit size cards: static home content, no prices (those live in /kits). */
   :global(.cards-grid) {
     display: grid;
     gap: var(--space-5);
@@ -274,7 +262,7 @@ const facts = [
     gap: var(--space-1);
   }
   :global(.card-title) {
-    font-size: var(--text-2xl);
+    font-size: var(--text-xl);
     color: var(--ink-deep);
     line-height: 1;
   }
@@ -289,56 +277,21 @@ const facts = [
     color: var(--n-700);
     line-height: 1.45;
   }
-  :global(.card-details) {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding-top: var(--space-3);
-    border-top: 1px dashed var(--paper-border);
-  }
-  :global(.card-products-badge) {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-size: var(--text-sm);
-    color: var(--ink-deep);
-    background: var(--paper-warm);
-    padding: var(--space-1) var(--space-3);
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--paper-border);
-    width: fit-content;
-  }
-  :global(.sparkle-icon) {
-    color: var(--box-yellow-600);
-    font-weight: 800;
-  }
-  :global(.card-price-box) {
-    display: flex;
-    align-items: center;
-  }
   :global(.card-footer) {
-    padding-top: var(--space-2);
+    padding-top: var(--space-4);
+    border-top: 1px dashed var(--paper-border);
   }
   :global(.card-action-btn) {
     width: 100%;
     min-height: 2.85rem;
     font-size: var(--text-base);
   }
-  :global(.btn-card) {
-    background: var(--ink-deep);
-    color: var(--lime);
-    border: 2px solid transparent;
-  }
-  :global(.btn-card):hover {
-    background: var(--ink);
-    color: #ffffff;
-    transform: translateY(-2px);
-  }
   :global(.card-mini),
   :global(.card-premium) {
     border: 1.5px solid var(--paper-border);
   }
   :global(.card-mini):hover,
+  :global(.card-medio):hover,
   :global(.card-premium):hover {
     box-shadow: var(--shadow-md);
     transform: translateY(-2px);
@@ -402,7 +355,7 @@ const facts = [
     font-weight: 800;
   }
   .step-content h3 {
-    font-size: var(--text-base);
+    font-size: var(--text-xl);
     color: #ffffff;
     margin-bottom: var(--space-1);
   }
@@ -412,56 +365,11 @@ const facts = [
     line-height: 1.45;
   }
 
-  /* Facts: white boxes, real icons instead of emoji. */
-  .facts-grid {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    gap: var(--space-4);
-  }
-  .fact-card {
-    background: #ffffff;
-    border: 1.5px solid var(--paper-border);
-    border-radius: var(--radius-md);
-    padding: var(--space-5);
-    box-shadow: var(--shadow-sm);
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--space-2);
-  }
-  .fact-card h3 {
-    font-size: var(--text-lg);
-    color: var(--ink-deep);
-  }
-  .fact-card p {
-    font-size: var(--text-sm);
-    color: var(--n-700);
+  .how-note {
+    margin-top: var(--space-5);
+    color: var(--text-on-blue-soft);
+    font-size: var(--text-base);
     line-height: 1.5;
-  }
-  .icon-tile {
-    display: grid;
-    place-items: center;
-    width: 3rem;
-    height: 3rem;
-    border-radius: var(--radius-sm);
-    background: var(--mist-blue);
-    color: var(--blue);
-  }
-  .icon-tile svg {
-    width: 1.5rem;
-    height: 1.5rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .fine {
-    margin-top: var(--space-4);
-    color: var(--n-500);
-    font-size: var(--text-sm);
   }
 
   /* Gallery: white print frames, straight, no captions. */
@@ -507,24 +415,6 @@ const facts = [
   .gallery-frame:hover img {
     transform: scale(1.03);
   }
-  .instagram-cta {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--blue);
-    font-weight: 700;
-    text-decoration: none;
-    padding: var(--space-2) var(--space-3);
-    min-height: 2.75rem;
-    border-radius: var(--radius-sm);
-    background: var(--n-100);
-    transition: background-color var(--duration) var(--ease-out);
-  }
-  .instagram-cta:hover {
-    background: var(--n-200);
-    text-decoration: underline;
-  }
-
   /* Closing. */
   .closing {
     background: var(--blue);
@@ -577,26 +467,13 @@ const facts = [
       gap: var(--space-7);
       padding-block: var(--space-6) var(--space-7);
     }
-    .hero-photo {
-      max-height: 26rem;
-    }
     :global(.cards-grid) {
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       align-items: stretch;
       gap: var(--space-4);
     }
-    :global(.card-medio) {
-      transform: translateY(-0.5rem);
-    }
-    :global(.card-medio):hover {
-      transform: translateY(-0.75rem);
-    }
     .how-card {
       padding: var(--space-7);
-    }
-    .facts-grid {
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--space-5);
     }
     .gallery-grid {
       grid-template-columns: repeat(5, 1fr);
@@ -627,8 +504,7 @@ const facts = [
     :global(.card-mini):hover,
     :global(.card-medio),
     :global(.card-medio):hover,
-    :global(.card-premium):hover,
-    :global(.btn-card):hover {
+    :global(.card-premium):hover {
       transform: none;
     }
   }
