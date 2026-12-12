@@ -845,20 +845,31 @@ fieldset.assign-item {
   list-style: none;
 }
 .variant-row {
-  display: grid;
-  gap: var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
   padding-block: var(--space-3);
   border-top: 1px solid var(--n-100);
 }
 .variant-row[data-low='true'] {
-  margin-inline: calc(var(--space-4) * -1);
-  padding-inline: var(--space-4);
-  background: #fffbe0;
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: #fffbe8;
 }
 .variant-row[data-low='zero'] {
-  margin-inline: calc(var(--space-4) * -1);
-  padding-inline: var(--space-4);
-  background: #fdf0ee;
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-sm);
+  background: #fdf3f2;
+}
+.stock-only-toggle {
+  align-self: end;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--paper-border);
+  border-radius: var(--radius-pill);
+  background: var(--n-0);
 }
 .variant-name {
   display: flex;
@@ -868,15 +879,23 @@ fieldset.assign-item {
   font-weight: 700;
 }
 .variant-stats {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
   margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--n-50);
 }
 .variant-stats div {
   display: flex;
   align-items: baseline;
   gap: var(--space-1);
+}
+.variant-stats div + div {
+  border-left: 1px solid var(--n-200);
+  padding-left: var(--space-3);
 }
 .variant-stats dt {
   color: var(--text-soft);
@@ -891,23 +910,10 @@ fieldset.assign-item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  margin-left: auto;
 }
 .variant-controls .ad-btn[data-grow] {
   flex: 1;
-}
-@media (min-width: 48rem) {
-  .variant-row {
-    grid-template-columns: minmax(10rem, 1fr) 16rem auto;
-    align-items: center;
-  }
-  .variant-stats {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
-  }
-  .variant-stats div {
-    display: grid;
-  }
 }
 
 .history-row {
