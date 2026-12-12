@@ -882,9 +882,6 @@ fieldset.assign-item {
 .variant-controls .ad-btn[data-grow] {
   flex: 1;
 }
-.stock-cols {
-  display: none;
-}
 @media (min-width: 48rem) {
   .variant-row {
     grid-template-columns: minmax(10rem, 1fr) 16rem auto;
@@ -897,23 +894,6 @@ fieldset.assign-item {
   }
   .variant-stats div {
     display: grid;
-  }
-  .stock-cols {
-    display: grid;
-    grid-template-columns: minmax(10rem, 1fr) 16rem auto;
-    gap: var(--space-2);
-    padding-block: var(--space-2);
-    border-bottom: 1px solid var(--n-200);
-    color: var(--text-soft);
-    font-size: var(--text-xs);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .stock-cols-stats {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
   }
 }
 

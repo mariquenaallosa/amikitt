@@ -134,15 +134,6 @@ function Content() {
                   )}
                   {!product.active && <span className="ad-badge">Inactivo</span>}
                 </header>
-                <div className="stock-cols" aria-hidden="true">
-                  <span>Variante</span>
-                  <span className="stock-cols-stats">
-                    <span>Físico</span>
-                    <span>Reservado</span>
-                    <span>Disponible</span>
-                  </span>
-                  <span>Acciones</span>
-                </div>
                 <ul className="variant-list">
                   {product.variants.map((variant) => {
                     const available = availableStock(variant);
