@@ -135,7 +135,10 @@ function Content({ user }: { user: AdminSessionUser }) {
                       )}
                       {!product.active && <span className="ad-badge">Inactivo</span>}
                     </h3>
-                    <p className="meta">
+                    <p
+                      className="meta"
+                      title={`${product.variants.length} ${product.variants.length === 1 ? 'variante' : 'variantes'}${product.variants.length > 0 ? ` · ${formatARS(productPrice(product))}` : ''} · ${productAvailable(product)} disponibles`}
+                    >
                       {product.variants.length} {product.variants.length === 1 ? 'variante' : 'variantes'}
                       {product.variants.length > 0 && ` · ${formatARS(productPrice(product))}`} · {productAvailable(product)} disponibles
                     </p>
@@ -165,7 +168,7 @@ function Content({ user }: { user: AdminSessionUser }) {
                         </span>
                         {!kit.active && <span className="ad-badge">Inactivo</span>}
                       </h3>
-                      <p className="meta">
+                      <p className="meta" title={`${formatARS(kit.price)} · ${available ? 'Disponible hoy' : 'Sin stock hoy'}`}>
                         {formatARS(kit.price)} · {available ? 'Disponible hoy' : 'Sin stock hoy'}
                       </p>
                     </div>
