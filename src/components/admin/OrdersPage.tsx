@@ -47,8 +47,8 @@ function Content() {
         <h1>Pedidos</h1>
       </div>
 
-      <div className="ad-toolbar">
-        <div className="ad-field">
+      <div className="ad-toolbar orders-toolbar">
+        <div className="ad-field order-search">
           <label htmlFor="order-search">Buscar por código o nombre</label>
           <input
             id="order-search"
@@ -91,7 +91,7 @@ function Content() {
             : 'Probá con otro estado o borrá la búsqueda.'}
         </div>
       ) : (
-        <ul className="ad-list">
+        <ul className="ad-list order-list">
           {visible.map((order) => (
             <li key={order.id} className="ad-card">
               <button type="button" className="order-open" onClick={() => setOpenId(order.id)}>

@@ -355,36 +355,57 @@ html[data-locked='true'] .ad-nav {
     align-items: start;
   }
 }
+/* Segmented pill track (Veccino Tabs "pill" structure, AmiKit skin): grey track,
+   white active pill with blue label, count badge turns lime when active. */
 .ad-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--n-100);
+  border-radius: var(--radius-lg);
 }
 .ad-chip {
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
   min-height: 2.75rem;
-  padding: var(--space-1) var(--space-4);
-  border: 1px solid var(--n-300);
-  border-radius: var(--radius-pill);
-  background: var(--n-0);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  background: transparent;
   color: var(--text);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
 }
 .ad-chip:hover {
-  border-color: var(--blue);
+  background: rgb(255 255 255 / 0.55);
 }
 .ad-chip[aria-pressed='true'] {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: #fff;
+  background: var(--n-0);
+  color: var(--blue);
+  font-weight: 800;
+  box-shadow: var(--shadow-sm);
 }
 .ad-chip .num {
-  font-weight: 400;
-  opacity: 0.85;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--n-200);
+  color: var(--ink-deep);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.7;
+}
+.ad-chip[aria-pressed='true'] .num {
+  background: var(--lime);
 }
 
 /* Badges --------------------------------------------------------------------- */
@@ -509,23 +530,25 @@ html[data-locked='true'] .ad-nav {
   grid-column: 1;
 }
 
-@media (min-width: 48rem) {
-  .order-open {
-    grid-template-columns: 11rem minmax(0, 1fr) 14rem 7rem;
-    align-items: center;
+/* Orders screen (Veccino-style): search on top, segmented status tabs below,
+   orders as a card grid. The card keeps its stacked layout at every width. */
+.orders-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.order-search {
+  max-width: 32rem;
+}
+@media (min-width: 64rem) {
+  .order-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .order-top {
-    display: contents;
-  }
-  .order-customer,
-  .order-meta,
-  .order-total {
-    grid-column: auto;
-    grid-row: auto;
-  }
-  .order-total {
-    text-align: right;
-    align-self: center;
+}
+@media (min-width: 80rem) {
+  .order-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
