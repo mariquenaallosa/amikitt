@@ -127,6 +127,67 @@ describe('createOrder', () => {
     expect(created.order.items[0].assignments?.reduce((sum, a) => sum + a.quantity, 0)).toBe(3);
   });
 
+  it('creates one multi-kit order with per-box dedications and aggregated stock', async () => {
+    await seedCatalogForCheckout({ stock: 5 });
+    await env.DB.prepare(`INSERT INTO kits (id, name, size, price, active, created_at, updated_at) VALUES ('k2', 'Medio', 'Medio', 6000, 1, '${TS}', '${TS}')`).run();
+    await env.DB.prepare(`INSERT INTO kit_items (kit_id, product_id, quantity) VALUES ('k2', 'p1', 1)`).run();
+
+    const created = await createOrder(env.DB, {
+      idempotencyKey: 'multi-kit-1',
+      source: {
+        type: 'kits',
+        boxes: [
+          { kitId: 'k1', dedication: 'Para vos' },
+          { kitId: 'k1', dedication: 'Gracias' },
+          { kitId: 'k2' },
+        ],
+      },
+      lines: [],
+      customer: CUSTOMER,
+    });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error('expected success');
+    expect(created.order).toMatchObject({ kind: 'kit', total: 14000 });
+    expect(created.order.kitBoxes).toEqual([
+      { kitTemplateId: 'k1', kitName: 'Mini', kitPrice: 4000, dedication: 'Para vos', sortOrder: 0 },
+      { kitTemplateId: 'k1', kitName: 'Mini', kitPrice: 4000, dedication: 'Gracias', sortOrder: 1 },
+      { kitTemplateId: 'k2', kitName: 'Medio', kitPrice: 6000, sortOrder: 2 },
+    ]);
+    expect(created.order.items[0]).toMatchObject({ productName: 'Crema', quantity: 7 });
+    expect(created.order.items[0].assignments?.reduce((sum, a) => sum + a.quantity, 0)).toBe(7);
+    expect(await stockOf('v1')).toEqual({ stock: 5, reserved: 5 });
+    expect(await stockOf('v2')).toEqual({ stock: 2, reserved: 2 });
+    expect((await env.DB.prepare(`SELECT kit_template_id, dedication, sort_order FROM order_kit_boxes ORDER BY sort_order`).all()).results).toEqual([
+      { kit_template_id: 'k1', dedication: 'Para vos', sort_order: 0 },
+      { kit_template_id: 'k1', dedication: 'Gracias', sort_order: 1 },
+      { kit_template_id: 'k2', dedication: null, sort_order: 2 },
+    ]);
+  });
+
+  it('creates one mixed order with predefined boxes plus a personalized box', async () => {
+    await seedCatalogForCheckout({ stock: 5 });
+    await env.DB.prepare(`INSERT INTO kits (id, name, size, price, active, created_at, updated_at) VALUES ('k2', 'Medio', 'Medio', 6000, 1, '${TS}', '${TS}')`).run();
+    await env.DB.prepare(`INSERT INTO kit_items (kit_id, product_id, quantity) VALUES ('k2', 'p1', 1)`).run();
+
+    const created = await createOrder(env.DB, {
+      idempotencyKey: 'mixed-1',
+      source: { type: 'mixed', boxes: [{ kitId: 'k1', dedication: 'Para vos' }], dedication: 'Para la custom' },
+      lines: [{ productId: 'p1', quantity: 1, variantId: 'v1' }],
+      customer: CUSTOMER,
+    });
+
+    expect(created.ok).toBe(true);
+    if (!created.ok) throw new Error('expected success');
+    expect(created.order).toMatchObject({ kind: 'kit', total: 5000, customTotal: 1000, dedication: 'Para la custom' });
+    expect(created.order.kitBoxes).toEqual([{ kitTemplateId: 'k1', kitName: 'Mini', kitPrice: 4000, dedication: 'Para vos', sortOrder: 0 }]);
+    expect(created.order.items[0]).toMatchObject({ productName: 'Crema', quantity: 4 });
+    expect(created.order.items[0].assignments).toEqual([
+      expect.objectContaining({ selectedBy: 'customer', variantId: 'v1', quantity: 4 }),
+    ]);
+    expect((await env.DB.prepare(`SELECT custom_total FROM orders`).first()).custom_total).toBe(1000);
+  });
+
   it('stores only a hash of the confirmation token', async () => {
     await seedCatalogForCheckout();
     const created = await createOrder(env.DB, checkoutInput({ idempotencyKey: 'hash-1', quantity: 1 }));
@@ -175,6 +236,33 @@ describe('POST /api/orders', () => {
     const again = await postOrder({ request: postRequest(apiBody('api-order-1')), env } as never);
     expect(again.status).toBe(200);
     expect(await again.json()).toMatchObject({ order: { code: created.order.code }, confirmationToken: null, replayed: true });
+  });
+
+  it('accepts a multi-kit order with boxes and per-box dedications', async () => {
+    await seedCatalogForCheckout({ stock: 5 });
+    await env.DB.prepare(`INSERT INTO kits (id, name, size, price, active, created_at, updated_at) VALUES ('k2', 'Medio', 'Medio', 6000, 1, '${TS}', '${TS}')`).run();
+    await env.DB.prepare(`INSERT INTO kit_items (kit_id, product_id, quantity) VALUES ('k2', 'p1', 1)`).run();
+
+    const response = await postOrder({ request: postRequest(apiBody('api-multi-kit-1', {
+      source: { type: 'kits', boxes: [{ kitId: 'k1', dedication: 'Para vos' }, { kitId: 'k1', dedication: 'Gracias' }, { kitId: 'k2' }] },
+      lines: [],
+    })), env } as never);
+
+    expect(response.status).toBe(201);
+    const body = await response.json() as { order: { kind: string; total: number; kitBoxes?: unknown } };
+    expect(body.order).toMatchObject({ kind: 'kit', total: 14000 });
+    expect(body.order.kitBoxes).toHaveLength(3);
+  });
+
+  it('accepts a mixed order through the public API', async () => {
+    await seedCatalogForCheckout({ stock: 5 });
+    const response = await postOrder({ request: postRequest(apiBody('api-mixed-1', {
+      source: { type: 'mixed', boxes: [{ kitId: 'k1', dedication: 'Para vos' }], dedication: 'Para la custom' },
+      lines: [{ productId: 'p1', quantity: 1, variantId: 'v1' }],
+    })), env } as never);
+    expect(response.status).toBe(201);
+    const body = await response.json() as { order: { kind: string; total: number; customTotal?: number; dedication?: string } };
+    expect(body.order).toMatchObject({ kind: 'kit', total: 5000, customTotal: 1000, dedication: 'Para la custom' });
   });
 
   it('maps failures to HTTP statuses', async () => {

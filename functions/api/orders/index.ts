@@ -3,12 +3,14 @@ import { consumeCheckoutAttempt, hashClientIp, releaseCheckoutAttempt } from '..
 import { createOrder, orderExistsForKey, type CheckoutErrorCode, type CheckoutInput } from '../../_lib/db/orders';
 import { assertSameOrigin, jsonError, jsonOk } from '../../_lib/http';
 import { validateOrderForm } from '../../../src/domain/checkout';
+import type { KitBoxInput } from '../../../src/domain/orders';
 
 const STATUS: Record<CheckoutErrorCode, number> = {
   unknown_product: 400,
   unknown_kit: 400,
   unknown_variant: 400,
   variant_required: 400,
+  invalid_dedication: 400,
   insufficient_stock: 409,
   maintenance: 503,
 };
@@ -41,6 +43,25 @@ function parseCheckout(body: unknown): CheckoutInput | null {
   if (source.type === 'kit') {
     if (typeof source.kitId !== 'string' || !source.kitId) return null;
     return { idempotencyKey: raw.idempotencyKey, source: { type: 'kit', kitId: source.kitId }, lines: parsedLines, customer: validation.value };
+  }
+  if (source.type === 'kits' || source.type === 'mixed') {
+    const boxes = Array.isArray(source.boxes) ? (source.boxes as Record<string, unknown>[]) : null;
+    if (!boxes || boxes.length === 0 || boxes.length > MAX_LINES) return null;
+    if (source.type === 'mixed' && parsedLines.length === 0) return null;
+    if (source.dedication !== undefined && typeof source.dedication !== 'string') return null;
+    const parsedBoxes: KitBoxInput[] = [];
+    for (const box of boxes) {
+      if (typeof box?.kitId !== 'string' || !box.kitId) return null;
+      if (box.dedication !== undefined && typeof box.dedication !== 'string') return null;
+      parsedBoxes.push({ kitId: box.kitId, ...(typeof box.dedication === 'string' && box.dedication.trim() ? { dedication: box.dedication } : {}) });
+    }
+    const mixedDedication = source.type === 'mixed' && typeof source.dedication === 'string' && source.dedication.trim() ? source.dedication : undefined;
+    return {
+      idempotencyKey: raw.idempotencyKey,
+      source: source.type === 'mixed' ? { type: 'mixed', boxes: parsedBoxes, dedication: mixedDedication } : { type: 'kits', boxes: parsedBoxes },
+      lines: parsedLines,
+      customer: validation.value,
+    };
   }
   if (source.type === 'custom' && parsedLines.length > 0) return { idempotencyKey: raw.idempotencyKey, source: { type: 'custom' }, lines: parsedLines, customer: validation.value };
   return null;

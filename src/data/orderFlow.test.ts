@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CART_KEY, addKitBox, getCartBoxes, setKitBoxDedication } from './cart';
 import { DRAFT_KEY, setDraft } from './draft';
 import { ApiError } from './api';
 import { CHECKOUT_KEY, WA_OPENED_PREFIX, placeOrder, shouldAutoOpenWhatsApp, tooManyOrdersMessage } from './orderFlow';
@@ -26,11 +27,14 @@ const seed: Seed = {
   ],
   kits: [
     { id: 'mini', name: 'Mini', size: 'Mini', price: 7000, active: true },
+    { id: 'medio', name: 'Medio', size: 'Medio', price: 9000, active: true },
     { id: 'off', name: 'Apagado', size: 'Mini', price: 1000, active: false },
   ],
   kitItems: [
     { kitId: 'mini', productId: 'balm', quantity: 1 },
     { kitId: 'mini', productId: 'cream', quantity: 2 },
+    { kitId: 'medio', productId: 'balm', quantity: 1 },
+    { kitId: 'medio', productId: 'cream', quantity: 1 },
     { kitId: 'off', productId: 'cream', quantity: 1 },
   ],
 };
@@ -89,6 +93,45 @@ describe('placeOrder', () => {
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.lines).toEqual([{ productId: 'balm', quantity: 1 }, { productId: 'cream', quantity: 2 }]);
     expect(storage.getItem(DRAFT_KEY)).not.toBeNull();
+  });
+
+  it('posts repeated and mixed kit boxes with aggregated lines, then clears the cart', async () => {
+    const { storage, repo } = setup();
+    addKitBox(storage, 'mini');
+    addKitBox(storage, 'mini');
+    addKitBox(storage, 'medio');
+    setKitBoxDedication(storage, 0, 'Para vos');
+    setKitBoxDedication(storage, 1, 'Gracias');
+    const fetchMock = vi.fn().mockResolvedValue(json({ order, confirmationToken: 'tok', replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const source = { type: 'kits' as const, boxes: [{ kitId: 'mini', dedication: 'Para vos' }, { kitId: 'mini', dedication: 'Gracias' }, { kitId: 'medio' }] };
+    const result = await placeOrder({ repo, storage, source, input });
+    expect(result).toMatchObject({ ok: true, confirmationToken: 'tok' });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.source).toEqual(source);
+    expect(body.lines).toEqual([{ productId: 'balm', quantity: 3 }, { productId: 'cream', quantity: 5 }]);
+    expect(storage.getItem(CART_KEY)).toBeNull();
+    expect(storage.getItem(CHECKOUT_KEY)).toBeNull();
+  });
+
+  it('posts a mixed order with cart boxes plus the custom draft, then clears both', async () => {
+    const { storage, repo } = setup();
+    addKitBox(storage, 'mini');
+    addKitBox(storage, 'medio');
+    setKitBoxDedication(storage, 0, 'Para vos');
+    setDraft(storage, { lines: [{ productId: 'balm', quantity: 1, variantId: 'balm-a' }] });
+    const fetchMock = vi.fn().mockResolvedValue(json({ order, confirmationToken: 'tok', replayed: false }, 201));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const source = { type: 'mixed' as const, boxes: getCartBoxes(storage), dedication: 'Para la custom' };
+    const result = await placeOrder({ repo, storage, source, input });
+    expect(result).toMatchObject({ ok: true, confirmationToken: 'tok' });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.source).toEqual(source);
+    expect(body.lines).toEqual([{ productId: 'balm', quantity: 1, variantId: 'balm-a' }]);
+    expect(storage.getItem(CART_KEY)).toBeNull();
+    expect(storage.getItem(DRAFT_KEY)).toBeNull();
   });
 
   it('reports a replayed order without a token', async () => {

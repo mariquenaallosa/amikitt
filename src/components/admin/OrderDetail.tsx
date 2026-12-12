@@ -90,7 +90,7 @@ export function OrderDetail({ order, products, movements, movementsError, onChan
             </div>
             <div>
               <dt>Pedido</dt>
-              <dd>{order.kind === 'kit' ? `Kit ${order.kitName ?? ''}` : 'Kit armado por el cliente'}</dd>
+              <dd>{order.kitBoxes?.length ? `${order.kitBoxes.length} ${order.kitBoxes.length === 1 ? 'caja de kits' : 'cajas de kits'}` : order.kind === 'kit' ? `Kit ${order.kitName ?? ''}` : 'Kit armado por el cliente'}</dd>
             </div>
             <div>
               <dt>Entrega</dt>
@@ -106,7 +106,7 @@ export function OrderDetail({ order, products, movements, movementsError, onChan
               <dt>Pago</dt>
               <dd>{PAYMENT_LABEL[order.paymentMethod]}</dd>
             </div>
-            {order.dedication && (
+            {order.dedication && !(order.kitBoxes && order.kitBoxes.length > 0) && (
               <div>
                 <dt>Dedicatoria</dt>
                 <dd className="ad-dedication">{order.dedication}</dd>
@@ -118,6 +118,21 @@ export function OrderDetail({ order, products, movements, movementsError, onChan
             </div>
           </dl>
         </section>
+
+        {order.kitBoxes && order.kitBoxes.length > 0 && (
+          <section className="sheet-section" aria-labelledby="boxes-title">
+            <h3 id="boxes-title">Cajas</h3>
+            <ul className="ad-lines">
+              {[...order.kitBoxes].sort((a, b) => a.sortOrder - b.sortOrder).map((box) => (
+                <li key={`${box.kitTemplateId}-${box.sortOrder}`}>
+                  <span>{box.kitName}</span>
+                  <span className="sub">{box.dedication ? `Dedicatoria: ${box.dedication}` : 'Sin dedicatoria'}</span>
+                  <span className="num">{formatARS(box.kitPrice)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <section className="sheet-section" aria-labelledby="items-title">
           <h3 id="items-title">Productos</h3>

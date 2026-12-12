@@ -3,6 +3,8 @@ import {
   DEDICATION_MAX,
   MIN_SUBMIT_GAP_MS,
   aggregateLines,
+  canAddKitBox,
+  cartShortages,
   describeShortages,
   findShortages,
   guardSubmit,
@@ -214,6 +216,33 @@ describe('findShortages', () => {
       products,
     );
     expect(result).toEqual([{ productId: 'balm', name: 'Bálsamo', required: 6, available: 4 }]);
+  });
+});
+
+describe('cart stock validation', () => {
+  const products = [
+    product('balm', [variant('balm-coco', 'balm', 2), variant('balm-lav', 'balm', 1)], 'Bálsamo'),
+    product('cream', [variant('cream-1', 'cream', 1)], 'Crema'),
+  ];
+  const kitItems = [
+    { kitId: 'mini', productId: 'balm', quantity: 2 },
+    { kitId: 'mini', productId: 'cream', quantity: 1 },
+    { kitId: 'medio', productId: 'balm', quantity: 1 },
+  ];
+  const customLines = [{ productId: 'balm', quantity: 1, variantId: 'balm-lav' }];
+
+  it('allows a box only while predefined recipes plus the personalized box fit stock', () => {
+    expect(canAddKitBox('mini', { boxes: [], kitItems, customLines, products })).toBe(true);
+    expect(canAddKitBox('mini', { boxes: [{ kitId: 'mini' }], kitItems, customLines, products })).toBe(false);
+    expect(canAddKitBox('medio', { boxes: [{ kitId: 'mini' }], kitItems, customLines, products })).toBe(false);
+    expect(canAddKitBox('ghost', { boxes: [], kitItems, customLines, products })).toBe(false);
+  });
+
+  it('reports consolidated shortages across predefined and personalized lines', () => {
+    expect(cartShortages({ boxes: [{ kitId: 'mini' }, { kitId: 'mini' }], kitItems, customLines, products })).toEqual([
+      { productId: 'balm', name: 'Bálsamo', required: 5, available: 3 },
+      { productId: 'cream', name: 'Crema', required: 2, available: 1 },
+    ]);
   });
 });
 

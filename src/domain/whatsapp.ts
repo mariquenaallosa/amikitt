@@ -13,7 +13,18 @@ const PAYMENT_LABEL: Record<PaymentMethod, string> = {
 export function buildWhatsAppMessage(order: Order): string {
   const lines: string[] = [`¡Hola AmiKit! Quiero hacer este pedido (código ${order.code}).`, ''];
 
-  lines.push(order.kind === 'kit' ? `Kit: ${order.kitName ?? 'Kit armado'}` : 'Kit armado por mí');
+  if (order.kitBoxes && order.kitBoxes.length > 0) {
+    lines.push('Kits:');
+    for (const box of [...order.kitBoxes].sort((a, b) => a.sortOrder - b.sortOrder)) {
+      lines.push(`- ${box.kitName}${box.dedication ? ` — ${box.dedication}` : ''} (${formatARS(box.kitPrice)})`);
+    }
+    if (order.customTotal !== undefined) {
+      lines.push(`- Kit personalizado${order.dedication ? ` — ${order.dedication}` : ''} (${formatARS(order.customTotal)})`);
+    }
+    lines.push('');
+  } else {
+    lines.push(order.kind === 'kit' ? `Kit: ${order.kitName ?? 'Kit armado'}` : 'Kit armado por mí');
+  }
   for (const item of order.items) {
     lines.push(`- ${item.quantity} x ${item.productName}`);
   }
@@ -26,7 +37,7 @@ export function buildWhatsAppMessage(order: Order): string {
       : 'Entrega: Retiro en Posadas',
   );
   lines.push(`Pago: ${PAYMENT_LABEL[order.paymentMethod]}`);
-  if (order.dedication) lines.push(`Dedicatoria: ${order.dedication}`);
+  if (order.dedication && !(order.kitBoxes && order.kitBoxes.length > 0)) lines.push(`Dedicatoria: ${order.dedication}`);
 
   return lines.join('\n');
 }

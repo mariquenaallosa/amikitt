@@ -57,6 +57,14 @@ export function getDraft(storage: StorageLike | null): KitDraft | null {
   return null;
 }
 
+function notifyDraftChanged(): void {
+  try {
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('amikit:draft-changed'));
+  } catch {
+    // Synchronization is a progressive enhancement for cart surfaces.
+  }
+}
+
 /** Saves the draft. An empty draft with no base is removed instead. */
 export function setDraft(storage: StorageLike | null, draft: KitDraftInput, now: Date = new Date()): void {
   if (!storage) return;
@@ -71,6 +79,7 @@ export function setDraft(storage: StorageLike | null, draft: KitDraftInput, now:
   } catch {
     // Quota or blocked storage: the kit still works for this visit.
   }
+  notifyDraftChanged();
 }
 
 export function clearDraft(storage: StorageLike | null): void {
@@ -80,4 +89,5 @@ export function clearDraft(storage: StorageLike | null): void {
   } catch {
     // Nothing to clean up if storage is blocked.
   }
+  notifyDraftChanged();
 }

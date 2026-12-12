@@ -1,7 +1,7 @@
 import { availableStock, productAvailable } from './availability';
 import type { CustomKitLine } from './pricing';
 import type { CustomerInput } from './orders';
-import type { Product } from './types';
+import type { KitTemplateItem, Product } from './types';
 
 /** Longest dedication the customer can write (after trimming). */
 export const DEDICATION_MAX = 160;
@@ -155,6 +155,34 @@ export function findShortages(lines: CustomKitLine[], products: Product[]): Shor
 }
 
 /** Customer-facing list of what is short, or '' when nothing is. */
+export interface CartStockInput {
+  boxes: { kitId: string }[];
+  kitItems: KitTemplateItem[];
+  customLines: CustomKitLine[];
+  products: Product[];
+}
+
+/** Consolidated product demand: every predefined box recipe plus the personalized box lines. */
+export function expandedCartLines(input: CartStockInput): CustomKitLine[] {
+  const expanded: CustomKitLine[] = [];
+  for (const box of input.boxes) {
+    for (const item of input.kitItems.filter((candidate) => candidate.kitId === box.kitId)) {
+      expanded.push({ productId: item.productId, quantity: item.quantity });
+    }
+  }
+  return aggregateLines([...expanded, ...input.customLines]);
+}
+
+export function cartShortages(input: CartStockInput): Shortage[] {
+  return findShortages(expandedCartLines(input), input.products);
+}
+
+/** True only if adding one more box of `kitId` still fits the consolidated stock. */
+export function canAddKitBox(kitId: string, input: CartStockInput): boolean {
+  if (!kitId || !input.kitItems.some((item) => item.kitId === kitId)) return false;
+  return cartShortages({ ...input, boxes: [...input.boxes, { kitId }] }).length === 0;
+}
+
 export function describeShortages(shortages: Shortage[]): string {
   return shortages
     .map((s) => (s.available === 0 ? `${s.name} (sin stock)` : `${s.name} (pedís ${s.required}, quedan ${s.available})`))

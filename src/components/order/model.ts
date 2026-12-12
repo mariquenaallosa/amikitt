@@ -12,9 +12,19 @@ export interface SummaryLine {
   variant?: string;
 }
 
+export interface SummaryBox {
+  key: string;
+  title: string;
+  price: number;
+  dedication?: string;
+  /** Personalized-box product lines. Predefined kits display as one item (no lines). */
+  lines?: SummaryLine[];
+}
+
 export interface SummaryModel {
   kind: 'kit' | 'custom';
   title: string;
+  boxes?: SummaryBox[];
   lines: SummaryLine[];
   total: number;
 }
@@ -69,12 +79,83 @@ export function summaryFromLines(lines: CustomKitLine[], products: Product[]): S
   return { kind: 'custom', title: 'Kit armado por vos', lines: rows, total };
 }
 
+/**
+ * Several predefined kits in one order: every physical box keeps its fixed
+ * price and dedication, while product quantities aggregate for stock/summary.
+ */
+export function summaryFromKits(
+  boxes: { kit: KitTemplate; dedication?: string }[],
+  kitItems: KitTemplateItem[],
+  products: Product[],
+): SummaryModel {
+  const lookup = byId(products);
+  const quantities = new Map<string, number>();
+  for (const { kit } of boxes) {
+    for (const item of kitItems.filter((candidate) => candidate.kitId === kit.id)) {
+      quantities.set(item.productId, (quantities.get(item.productId) ?? 0) + item.quantity);
+    }
+  }
+  return {
+    kind: 'kit',
+    title: 'Kits elegidos',
+    boxes: boxes.map(({ kit, dedication }, index) => {
+      const trimmed = dedication?.replace(/\r\n?/g, '\n').trim();
+      return {
+        key: `${kit.id}-${index}`,
+        title: kit.name,
+        price: kit.price,
+        ...(trimmed ? { dedication: trimmed } : {}),
+      };
+    }),
+    lines: [...quantities.entries()].map(([productId, quantity]) => {
+      const product = lookup.get(productId);
+      return { key: productId, name: product?.name ?? MISSING_PRODUCT, quantity, example: product?.example };
+    }),
+    total: boxes.reduce((sum, { kit }) => sum + kit.price, 0),
+  };
+}
+
+/** Predefined boxes plus one personalized box in a single mixed order. */
+export function summaryFromMixed(
+  boxes: { kit: KitTemplate; dedication?: string }[],
+  kitItems: KitTemplateItem[],
+  customLines: CustomKitLine[],
+  products: Product[],
+  customDedication?: string,
+): SummaryModel {
+  const kitsModel = summaryFromKits(boxes, kitItems, products);
+  const customModel = summaryFromLines(customLines, products);
+  const dedication = customDedication?.replace(/\r\n?/g, '\n').trim();
+  return {
+    kind: 'kit',
+    title: 'Pedido mixto',
+    boxes: [
+      ...(kitsModel.boxes ?? []),
+      { key: 'custom', title: 'Kit personalizado', price: customModel.total, ...(dedication ? { dedication } : {}), lines: customModel.lines },
+    ],
+    lines: [...kitsModel.lines, ...customModel.lines],
+    total: kitsModel.total + customModel.total,
+  };
+}
+
 /** A saved order, for the confirmation page. The order's own total wins. */
 export function summaryFromOrder(order: Order, products: Product[]): SummaryModel {
   const lookup = byId(products);
+  const predefinedBoxes = order.kitBoxes && order.kitBoxes.length > 0
+    ? [...order.kitBoxes]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((box) => ({ key: `${box.kitTemplateId}-${box.sortOrder}`, title: box.kitName, price: box.kitPrice, ...(box.dedication ? { dedication: box.dedication } : {}) }))
+    : undefined;
+  const boxes = predefinedBoxes || order.customTotal !== undefined
+    ? [
+        ...(predefinedBoxes ?? []),
+        ...(order.customTotal !== undefined ? [{ key: 'custom', title: 'Kit personalizado', price: order.customTotal, ...(order.dedication ? { dedication: order.dedication } : {}) }] : []),
+      ]
+    : undefined;
   return {
     kind: order.kind,
-    title: order.kind === 'kit' ? (order.kitName ?? 'Kit armado') : 'Kit armado por vos',
+    title: order.customTotal !== undefined ? 'Pedido mixto' : boxes ? 'Kits elegidos' : order.kind === 'kit' ? (order.kitName ?? 'Kit armado') : 'Kit armado por vos',
+    boxes,
     total: order.total,
     lines: order.items.flatMap((item) => orderLines(item, lookup.get(item.productId)?.example)),
   };

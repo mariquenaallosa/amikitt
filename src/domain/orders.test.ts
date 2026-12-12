@@ -133,6 +133,108 @@ describe('buildOrderDraft with several variants of one product', () => {
   });
 });
 
+describe('buildOrderDraft with several predefined kits', () => {
+  const otherKit = { ...kit, id: 'kit-other', name: 'Other kit', price: 8000 };
+  const products = [
+    product('balm', [variant('balm-coco', 'balm', 3)], 'Bálsamo', 3000),
+    product('mouthwash', [variant('mw-mint', 'mouthwash', 10)], 'Enjuague', 2000),
+  ];
+  const kitItems = [...recipe, { kitId: 'kit-other', productId: 'balm', quantity: 1 }, { kitId: 'kit-other', productId: 'mouthwash', quantity: 1 }];
+
+  it('combines repeated and mixed kits, snapshots every box dedication and aggregates stock', () => {
+    const result = buildOrderDraft({
+      source: {
+        type: 'kits',
+        boxes: [
+          { kitId: 'kit-test', dedication: '  Para vos  ' },
+          { kitId: 'kit-test', dedication: 'Gracias' },
+          { kitId: 'kit-other' },
+        ],
+      },
+      lines: [],
+      products,
+      kits: [kit, otherKit],
+      kitItems,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.draft.kind).toBe('kit');
+    expect(result.draft.total).toBe(15000 * 2 + 8000);
+    expect(result.draft.kitBoxes).toEqual([
+      { kitTemplateId: 'kit-test', kitName: 'Test kit', kitPrice: 15000, dedication: 'Para vos', sortOrder: 0 },
+      { kitTemplateId: 'kit-test', kitName: 'Test kit', kitPrice: 15000, dedication: 'Gracias', sortOrder: 1 },
+      { kitTemplateId: 'kit-other', kitName: 'Other kit', kitPrice: 8000, sortOrder: 2 },
+    ]);
+    expect(result.draft.items.map((item) => [item.productId, item.quantity])).toEqual([
+      ['balm', 3],
+      ['mouthwash', 5],
+    ]);
+    expect(result.draft.items.every((item) => item.assignments.every((a) => a.selectedBy === 'system'))).toBe(true);
+  });
+
+  it('rejects an empty or unknown multi-kit order and aggregated shortages', () => {
+    const base = { lines: [], products, kits: [kit, otherKit], kitItems };
+    expect(buildOrderDraft({ ...base, source: { type: 'kits', boxes: [] } })).toEqual({ ok: false, code: 'unknown_kit' });
+    expect(buildOrderDraft({ ...base, source: { type: 'kits', boxes: [{ kitId: 'missing' }] } })).toEqual({ ok: false, code: 'unknown_kit' });
+    const scarce = [product('balm', [variant('balm-coco', 'balm', 2)], 'Bálsamo', 3000), products[1]];
+    expect(buildOrderDraft({ ...base, products: scarce, source: { type: 'kits', boxes: [{ kitId: 'kit-test' }, { kitId: 'kit-test' }, { kitId: 'kit-other' }] } })).toEqual({ ok: false, code: 'insufficient_stock' });
+  });
+
+  it('builds one mixed order from predefined boxes plus a personalized box', () => {
+    const result = buildOrderDraft({
+      source: { type: 'mixed', boxes: [{ kitId: 'kit-test', dedication: 'Para vos' }], dedication: 'Para la custom' },
+      lines: [{ productId: 'balm', quantity: 1, variantId: 'balm-coco' }],
+      products,
+      kits: [kit, otherKit],
+      kitItems,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.draft.kind).toBe('kit');
+    expect(result.draft.total).toBe(15000 + 3000);
+    expect(result.draft.customTotal).toBe(3000);
+    expect(result.draft.customDedication).toBe('Para la custom');
+    expect(result.draft.kitBoxes).toEqual([{ kitTemplateId: 'kit-test', kitName: 'Test kit', kitPrice: 15000, dedication: 'Para vos', sortOrder: 0 }]);
+    expect(result.draft.items.map((item) => [item.productId, item.quantity])).toEqual([['balm', 2], ['mouthwash', 2]]);
+    expect(result.draft.items[0].assignments).toEqual([
+      expect.objectContaining({ selectedBy: 'customer', variantId: 'balm-coco', quantity: 2 }),
+    ]);
+  });
+
+  it('rejects a mixed order whose consolidated demand exceeds one variant', () => {
+    const scarce = [product('balm', [variant('balm-coco', 'balm', 2)], 'Bálsamo', 3000), products[1]];
+    expect(buildOrderDraft({
+      source: { type: 'mixed', boxes: [{ kitId: 'kit-test' }, { kitId: 'kit-test' }] },
+      lines: [{ productId: 'balm', quantity: 1, variantId: 'balm-coco' }],
+      products: scarce, kits: [kit, otherKit], kitItems,
+    })).toEqual({ ok: false, code: 'insufficient_stock' });
+  });
+
+  it('allocates predefined units to other variants when the custom variant is spoken for', () => {
+    const twoVariants = [product('balm', [variant('balm-coco', 'balm', 2), variant('balm-lav', 'balm', 2)], 'Bálsamo', 3000), products[1]];
+    const result = buildOrderDraft({
+      source: { type: 'mixed', boxes: [{ kitId: 'kit-test' }] },
+      lines: [{ productId: 'balm', quantity: 2, variantId: 'balm-coco' }],
+      products: twoVariants, kits: [kit, otherKit], kitItems,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const balm = result.draft.items.find((item) => item.productId === 'balm')!;
+    expect(balm.assignments.filter((a) => a.variantId === 'balm-coco').reduce((sum, a) => sum + a.quantity, 0)).toBe(2);
+    expect(balm.assignments.every((a) => a.quantity <= 2)).toBe(true);
+  });
+
+  it('rejects inactive kits and overlong dedications, and ignores client line quantities', () => {
+    const base = { lines: [], products, kits: [kit], kitItems };
+    const inactive = { ...kit, active: false };
+    expect(buildOrderDraft({ ...base, kits: [inactive], source: { type: 'kits', boxes: [{ kitId: 'kit-test' }] } })).toEqual({ ok: false, code: 'unknown_kit' });
+    expect(buildOrderDraft({ ...base, source: { type: 'kits', boxes: [{ kitId: 'kit-test', dedication: 'x'.repeat(161) }] } })).toEqual({ ok: false, code: 'invalid_dedication' });
+    const spoofed = buildOrderDraft({ ...base, lines: [{ productId: 'balm', quantity: 99 }], source: { type: 'kits', boxes: [{ kitId: 'kit-test' }] } });
+    expect(spoofed.ok && spoofed.draft.total).toBe(kit.price);
+    expect(spoofed.ok && spoofed.draft.items.find((item) => item.productId === 'balm')?.quantity).toBe(1);
+  });
+});
+
 describe('createCustomOrder', () => {
   it('totals the sum of the chosen products', () => {
     const order = createCustomOrder(

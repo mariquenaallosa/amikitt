@@ -1,11 +1,12 @@
 import { aggregateLines, findShortages } from '../domain';
-import type { CustomKitLine, CustomerInput, Order, Shortage } from '../domain';
+import type { CheckoutSource, CustomKitLine, CustomerInput, Order, Shortage } from '../domain';
 import { ApiError } from './api';
 import { submitCheckout } from './apiRepository';
+import { clearCart } from './cart';
 import { clearDraft, getDraft } from './draft';
 import type { Repository, StorageLike } from './repository';
 
-export type OrderSource = { type: 'kit'; kitId: string } | { type: 'custom' };
+export type OrderSource = CheckoutSource;
 
 export type PlaceOrderResult =
   | { ok: true; order: Order; confirmationToken: string | null; replayed: boolean }
@@ -79,10 +80,29 @@ export async function placeOrder(params: PlaceOrderParams): Promise<PlaceOrderRe
   const { repo, storage, source, input, apiBase = '/api' } = params;
 
   let lines: CustomKitLine[];
+  let shortageLines: CustomKitLine[] | null = null;
   if (source.type === 'kit') {
     const kit = await repo.getKit(source.kitId);
     if (!kit || !kit.active) return { ok: false, reason: 'kit_not_found' };
     lines = (await repo.listKitItems(kit.id)).map((item) => ({ productId: item.productId, quantity: item.quantity }));
+  } else if (source.type === 'kits' || source.type === 'mixed') {
+    if (source.boxes.length === 0) return { ok: false, reason: 'kit_not_found' };
+    const expanded: CustomKitLine[] = [];
+    for (const box of source.boxes) {
+      const kit = await repo.getKit(box.kitId);
+      if (!kit || !kit.active) return { ok: false, reason: 'kit_not_found' };
+      for (const item of await repo.listKitItems(kit.id)) expanded.push({ productId: item.productId, quantity: item.quantity });
+    }
+    if (source.type === 'mixed') {
+      const customLines = draftLines(storage);
+      if (customLines.length === 0) return { ok: false, reason: 'empty_draft' };
+      // The API contract sends only the personalized lines; predefined recipes
+      // are re-expanded server-side. Keep the consolidated demand for shortage errors.
+      lines = customLines;
+      shortageLines = aggregateLines([...expanded, ...customLines]);
+    } else {
+      lines = aggregateLines(expanded);
+    }
   } else {
     lines = draftLines(storage);
     if (lines.length === 0) return { ok: false, reason: 'empty_draft' };
@@ -97,7 +117,7 @@ export async function placeOrder(params: PlaceOrderParams): Promise<PlaceOrderRe
     if (error.code === 'unknown_kit') return { ok: false, reason: 'kit_not_found' };
     if (error.code === 'unknown_product') return { ok: false, reason: 'empty_draft' };
     if (error.code === 'insufficient_stock') {
-      const shortages = findShortages(lines, await repo.listProducts());
+      const shortages = findShortages(shortageLines ?? lines, await repo.listProducts());
       if (shortages.length > 0) return { ok: false, reason: 'shortage', shortages };
     }
     throw error;
@@ -106,6 +126,8 @@ export async function placeOrder(params: PlaceOrderParams): Promise<PlaceOrderRe
   // The order exists now: the next checkout starts with a fresh key and a custom box is emptied.
   forgetCheckoutKey(storage);
   if (source.type === 'custom') clearDraft(storage);
+  if (source.type === 'kits' || source.type === 'mixed') clearCart(storage);
+  if (source.type === 'mixed') clearDraft(storage);
   return { ok: true, order: created.order, confirmationToken: created.confirmationToken, replayed: created.replayed };
 }
 

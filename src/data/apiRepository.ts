@@ -1,4 +1,4 @@
-import type { CustomerInput, KitTemplate, KitTemplateItem, Order, Product, StockMovement } from '../domain';
+import type { CheckoutSource, CustomerInput, KitTemplate, KitTemplateItem, Order, Product, StockMovement } from '../domain';
 import { ApiError, apiFetch, apiSend } from './api';
 import type { Repository } from './repository';
 
@@ -149,7 +149,7 @@ export class ApiRepository implements Repository {
 
 export interface CheckoutRequest {
   idempotencyKey: string;
-  source: { type: 'kit'; kitId: string } | { type: 'custom' };
+  source: CheckoutSource;
   lines: { productId: string; quantity: number; variantId?: string }[];
   customer: CustomerInput;
 }
