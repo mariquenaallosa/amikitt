@@ -1128,21 +1128,10 @@ fieldset.assign-item {
   margin: 0;
   padding: 0;
 }
-.ad-login-photo-mobile {
-  display: none;
-}
 @media (max-width: 47.99rem) {
   .ad-login-formwrap {
     align-items: flex-start;
     padding-top: var(--space-8);
-  }
-  .ad-login-photo-mobile {
-    display: block;
-    width: 100%;
-    aspect-ratio: 16 / 9;
-    object-fit: cover;
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
   }
 }
 /* Browser autofill paints inputs pale blue; keep them on the panel's white. */
