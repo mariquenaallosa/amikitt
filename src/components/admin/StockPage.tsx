@@ -12,6 +12,7 @@ import {
 } from '../../domain';
 import type { Product, StockAdjustment, Variant } from '../../domain';
 import { AdminGate } from './AdminGate';
+import { ProductThumb } from './CatalogPage';
 import { MinusIcon, PlusIcon } from '../builder/icons';
 import { Modal } from './Modal';
 import { Live, Pagination, formatDateTime, signed } from './ui';
@@ -107,7 +108,7 @@ function Content() {
               placeholder="Crema, Coco…"
             />
           </div>
-          <label className="ad-check">
+          <label className="ad-check stock-only-toggle">
             <input type="checkbox" checked={onlyLow} onChange={(e) => setOnlyLow(e.target.checked)} />
             Solo poco stock (hasta {LOW_STOCK_THRESHOLD} disponibles)
           </label>
@@ -137,6 +138,7 @@ function Content() {
             {pagedProducts.map((product) => (
               <li key={product.id} className="ad-card stock-product">
                 <header>
+                  <ProductThumb src={product.photo?.trim() || product.variants.find((v) => v.photo?.trim())?.photo?.trim() || null} />
                   <h2>{product.name}</h2>
                   {product.example && (
                     <span className="ad-badge" data-tone="info">

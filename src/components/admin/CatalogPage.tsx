@@ -26,11 +26,13 @@ import { useAdminData } from './useAdminData';
 type Editing = { kind: 'product'; id?: string } | { kind: 'kit'; id?: string } | null;
 
 /** Small catalog thumbnail: the real photo when there is one, the brand gift placeholder otherwise. */
-function ProductThumb({ src }: { src: string | null }) {
+export function ProductThumb({ src }: { src: string | null }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
   return (
     <span className="cat-thumb" aria-hidden="true">
-      {src ? (
-        <img src={src} alt="" loading="lazy" />
+      {src && !failed ? (
+        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
       ) : (
         <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
           <rect x="3" y="8" width="18" height="4" rx="1" />
