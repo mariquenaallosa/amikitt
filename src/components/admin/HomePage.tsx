@@ -4,6 +4,45 @@ import { AdminGate } from './AdminGate';
 import type { AdminSessionUser } from './AdminGate';
 import { useAdminData } from './useAdminData';
 
+const tileIconProps = {
+  width: 22,
+  height: 22,
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true,
+  focusable: false,
+};
+
+function ClockIcon() {
+  return (
+    <svg viewBox="0 0 24 24" {...tileIconProps}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3.5 2" />
+    </svg>
+  );
+}
+
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 24 24" {...tileIconProps}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m8.5 12.5 2.5 2.5 4.5-5" />
+    </svg>
+  );
+}
+
+function AlertIcon() {
+  return (
+    <svg viewBox="0 0 24 24" {...tileIconProps}>
+      <path d="M12 3.5 21 20H3z" />
+      <path d="M12 10v4.5M12 17.2v.01" />
+    </svg>
+  );
+}
+
 function Content({ user }: { user: AdminSessionUser }) {
   const { data } = useAdminData();
   if (!data) return <p className="ad-wrap ad-loading">Cargando…</p>;
@@ -13,9 +52,9 @@ function Content({ user }: { user: AdminSessionUser }) {
   const todaysSales = todaysOrders.filter((order) => order.status !== 'Cancelled').reduce((sum, order) => sum + order.total, 0);
 
   const rows = [
-    { href: '/admin/pedidos?estado=Pending', label: 'Pedidos pendientes de validar', count: counters.pending },
-    { href: '/admin/pedidos?estado=Confirmed', label: 'Confirmados, para armar', count: counters.confirmed },
-    { href: '/admin/stock?bajo=1', label: 'Variantes con poco stock', count: counters.lowStock },
+    { href: '/admin/pedidos?estado=Pending', label: 'Pedidos pendientes de validar', count: counters.pending, icon: <ClockIcon /> },
+    { href: '/admin/pedidos?estado=Confirmed', label: 'Confirmados, para armar', count: counters.confirmed, icon: <CheckIcon /> },
+    { href: '/admin/stock?bajo=1', label: 'Variantes con poco stock', count: counters.lowStock, icon: <AlertIcon /> },
   ];
 
   return (
@@ -38,6 +77,7 @@ function Content({ user }: { user: AdminSessionUser }) {
         {rows.map((row) => (
           <li key={row.href}>
             <a className="home-link" href={row.href}>
+              <span className="home-link-icon" aria-hidden="true">{row.icon}</span>
               <span>{row.label}</span>
               <span className="count num" data-alert={row.count > 0}>
                 {row.count}

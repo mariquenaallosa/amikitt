@@ -51,8 +51,11 @@ body.admin {
 /* Header and navigation ---------------------------------------------------- */
 
 .ad-header {
-  border-bottom: 1px solid var(--n-200);
-  background: var(--n-0);
+  border-bottom: 1px solid rgb(244 246 253 / 0.18);
+  background: var(--blue);
+}
+.ad-header :focus-visible {
+  outline-color: var(--lime);
 }
 .ad-bar {
   display: flex;
@@ -65,18 +68,19 @@ body.admin {
   min-height: 3.5rem;
 }
 .ad-brand {
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: 1.125rem;
-  color: var(--blue);
+  font-family: var(--font-script);
+  font-weight: 700;
+  font-size: 1.75rem;
+  line-height: 1;
+  color: var(--lime);
   text-decoration: none;
 }
 .ad-brand span {
-  margin-left: var(--space-1);
+  margin-left: var(--space-2);
   font-family: var(--font-body);
   font-weight: 400;
   font-size: var(--text-sm);
-  color: var(--text-soft);
+  color: rgb(255 255 255 / 0.85);
 }
 .ad-nav ul {
   display: flex;
@@ -92,17 +96,17 @@ body.admin {
   gap: 2px;
   min-height: 3.5rem;
   border-radius: var(--radius-sm);
-  color: var(--text-soft);
+  color: var(--text-on-blue);
   font-size: var(--text-xs);
   font-weight: 700;
   text-decoration: none;
 }
 .ad-nav a[aria-current='page'] {
-  background: var(--n-100);
-  color: var(--blue);
+  background: rgb(255 255 255 / 0.14);
+  color: var(--lime);
 }
 .ad-nav a:hover {
-  color: var(--blue);
+  color: var(--lime);
 }
 
 /* Links that need a role stay hidden until AdminGate sets html[data-role]. */
@@ -120,8 +124,8 @@ html[data-locked='true'] .ad-nav {
     inset: auto 0 0 0;
     z-index: 20;
     padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
-    background: var(--n-0);
-    border-top: 1px solid var(--n-200);
+    background: var(--blue);
+    border-top: 1px solid rgb(255 255 255 / 0.18);
   }
   .ad-nav li {
     flex: 1;
@@ -845,6 +849,26 @@ fieldset.assign-item {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+.home-link-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--blue);
+}
+@media (min-width: 64rem) {
+  .home-links[aria-label='Pendientes'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .home-links[aria-label='Pendientes'] .home-link {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 6.5rem;
+  }
+  .home-links[aria-label='Pendientes'] .count {
+    font-size: 1.375rem;
+    min-width: 2.75rem;
+  }
+}
 .home-link {
   display: flex;
   align-items: center;
@@ -1031,7 +1055,28 @@ fieldset.assign-item {
 
 .ad-user-menu {
   position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin-left: var(--space-3);
+}
+.ad-user-head {
+  display: none;
+}
+@media (min-width: 48rem) {
+  .ad-user-head {
+    display: grid;
+    text-align: right;
+    line-height: 1.2;
+    color: #fff;
+  }
+  .ad-user-head strong {
+    font-size: var(--text-sm);
+  }
+  .ad-user-head span {
+    font-size: var(--text-xs);
+    color: rgb(255 255 255 / 0.8);
+  }
 }
 .ad-avatar-btn {
   display: inline-flex;
@@ -1052,13 +1097,13 @@ fieldset.assign-item {
   width: 2.5rem;
   height: 2.5rem;
   border-radius: var(--radius-pill);
-  background: var(--blue);
-  color: #fff;
+  background: var(--lime);
+  color: var(--ink-deep);
   font-weight: 800;
   font-size: 1rem;
 }
 .ad-avatar-btn:hover .ad-avatar {
-  background: var(--blue-600);
+  background: var(--lime-600);
 }
 .ad-user-panel {
   position: absolute;

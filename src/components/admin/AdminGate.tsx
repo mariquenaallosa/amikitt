@@ -70,6 +70,10 @@ function UserMenu({ user, onLogout }: { user: AdminSessionUser; onLogout: () => 
 
   return (
     <div className="ad-user-menu" ref={ref}>
+      <span className="ad-user-head">
+        <strong>{user.username}</strong>
+        <span>{roleLabel(user.role)}</span>
+      </span>
       <button
         type="button"
         className="ad-avatar-btn"
