@@ -14,11 +14,11 @@ import type { Product, StockAdjustment, Variant } from '../../domain';
 import { AdminGate } from './AdminGate';
 import { MinusIcon, PlusIcon } from '../builder/icons';
 import { Modal } from './Modal';
-import { Live, formatDateTime, signed } from './ui';
+import { Live, Pagination, formatDateTime, signed } from './ui';
 import type { Notice } from './ui';
 import { useAdminData } from './useAdminData';
 
-const HISTORY_LIMIT = 100;
+const PAGE_SIZE = 20;
 
 /** The server stores a positive change as a `load` only when the note starts with "Ingreso". */
 const REASONS = [{ value: 'Ingreso de mercadería' }, { value: 'Recuento o corrección' }, { value: 'Rotura o pérdida' }, { value: 'Otro motivo' }];
@@ -33,6 +33,7 @@ function Content() {
   const [query, setQuery] = useState('');
   const [onlyLow, setOnlyLow] = useState(false);
   const [view, setView] = useState<'variants' | 'history'>('variants');
+  const [page, setPage] = useState(1);
   const [notice, setNotice] = useState<Notice>(null);
   const [target, setTarget] = useState<Target | null>(null);
 
@@ -54,6 +55,15 @@ function Content() {
     () => movementRows(data?.movements ?? [], products, data?.orders ?? []),
     [data, products],
   );
+
+  useEffect(() => setPage(1), [query, onlyLow, view]);
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedProducts = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const historyTotalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safeHistoryPage = Math.min(page, historyTotalPages);
+  const pagedRows = rows.slice((safeHistoryPage - 1) * PAGE_SIZE, safeHistoryPage * PAGE_SIZE);
 
   if (!data) return <p className="ad-wrap ad-loading">Cargando…</p>;
 
@@ -122,8 +132,9 @@ function Content() {
             {onlyLow ? 'Nada está por debajo del umbral de stock bajo.' : 'Probá con otra búsqueda.'}
           </div>
         ) : (
+          <>
           <ul className="ad-list">
-            {visible.map((product) => (
+            {pagedProducts.map((product) => (
               <li key={product.id} className="ad-card stock-product">
                 <header>
                   <h2>{product.name}</h2>
@@ -192,6 +203,8 @@ function Content() {
               </li>
             ))}
           </ul>
+          <Pagination page={safePage} totalPages={totalPages} total={visible.length} onPage={setPage} />
+          </>
         )
       ) : rows.length === 0 ? (
         <div className="ad-empty">
@@ -201,7 +214,7 @@ function Content() {
       ) : (
         <>
           <ul className="ad-list" aria-label="Historial de movimientos de stock">
-            {rows.slice(0, HISTORY_LIMIT).map((row) => (
+            {pagedRows.map((row) => (
               <li key={row.id} className="ad-card history-row">
                 <span className="meta" title={formatDateTime(row.timestamp)}>
                   {relativeTime(row.timestamp, now)}
@@ -218,7 +231,7 @@ function Content() {
               </li>
             ))}
           </ul>
-          {rows.length > HISTORY_LIMIT && <p className="ad-hint">Se muestran los últimos {HISTORY_LIMIT} movimientos.</p>}
+          <Pagination page={safeHistoryPage} totalPages={historyTotalPages} total={rows.length} onPage={setPage} />
         </>
       )}
 
