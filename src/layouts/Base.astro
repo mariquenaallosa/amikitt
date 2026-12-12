@@ -17,6 +17,13 @@ const {
   title = 'AmiKit | Kits listos para regalar',
   description = 'Kits de skincare, belleza y cuidado personal listos para regalar, en Posadas, Misiones. Elegí uno armado o armá el tuyo.',
 } = Astro.props;
+
+const { pathname } = Astro.url;
+const site = Astro.site ?? Astro.url;
+const canonicalUrl = new URL(pathname, site);
+const ogImageUrl = new URL('/img/kit-box-heart-window-citrus-masks.jpg', site);
+// /pedido and /admin routes must stay out of search indexes.
+const isPrivate = pathname.startsWith('/pedido') || pathname.startsWith('/admin');
 ---
 
 <!doctype html>
@@ -26,6 +33,16 @@ const {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1f3fbf" />
     <meta name="description" content={description} />
+    <link rel="canonical" href={canonicalUrl.href} />
+    {isPrivate && <meta name="robots" content="noindex, nofollow" />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="AmiKit" />
+    <meta property="og:locale" content="es_AR" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonicalUrl.href} />
+    <meta property="og:image" content={ogImageUrl.href} />
+    <meta name="twitter:card" content="summary_large_image" />
     {/* favicon.svg is authored vector (AmiKit "A" on electric blue), no external provenance */}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>

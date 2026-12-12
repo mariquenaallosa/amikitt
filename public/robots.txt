@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://amikit.pages.dev/sitemap.xml

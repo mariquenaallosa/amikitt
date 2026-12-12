@@ -13,8 +13,9 @@ test('the footer links to the terms page and the page covers the shop rules', as
 
 test('the order form links to the terms page without blocking the order', async ({ page }) => {
   await page.goto('/armar');
-  await page.getByRole('radio', { name: 'Coco' }).check();
-  await page.getByRole('button', { name: 'Sumar Crema de coco a mi caja' }).click();
+  await page.getByRole('button', { name: 'Elegir opciones Crema de coco' }).click();
+  await page.getByRole('button', { name: 'Sumar una unidad de Crema de coco, Coco' }).click();
+  await page.getByRole('button', { name: /^Listo/ }).click();
   await page.getByRole('link', { name: 'Continuar con el pedido' }).click();
 
   const terms = page.getByRole('main').getByRole('link', { name: 'términos y condiciones' });
