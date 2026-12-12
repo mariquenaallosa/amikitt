@@ -227,7 +227,7 @@ export function AdminGate({ children }: { children: Children }) {
       </div>
       <p className="ad-login-foot">AmiKit · Posadas, Misiones</p>
       <div className="ad-login-brand" aria-hidden="true">
-        <img className="ad-login-bg" src="/img/kit-box-heart-window-citrus-masks.jpg" alt="" width="960" height="1280" />
+        <img className="ad-login-bg" src="/img/kit-box-avocado-sunscreen-perfume.jpg" alt="" width="960" height="1280" />
         <span className="ad-login-logo ad-login-brand-logo">AmiKit</span>
       </div>
     </div>
