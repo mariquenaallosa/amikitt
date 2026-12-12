@@ -1078,7 +1078,7 @@ fieldset.assign-item {
   }
   .cat-cols {
     display: grid;
-    grid-template-columns: 4rem minmax(0, 1fr) 6rem 7rem 8.5rem 8rem auto;
+    grid-template-columns: 4rem minmax(0, 1fr) 6rem 7rem 8.5rem 8rem 8rem;
     gap: var(--space-2) var(--space-3);
     align-items: center;
     margin-bottom: var(--space-2);
