@@ -6,6 +6,7 @@ import {
   emptyProductForm,
   formatARS,
   kitAvailability,
+  kitPhoto,
   kitToForm,
   productAvailable,
   productPrice,
@@ -16,13 +17,32 @@ import type { KitTemplate, Product } from '../../domain';
 import { AdminGate, type AdminSessionUser } from './AdminGate';
 import { KitForm, ProductForm } from './CatalogForms';
 import { ConfirmDialog } from './Modal';
-import { Live, Pagination } from './ui';
+import { ActionMenu, Live, Pagination } from './ui';
 
 const PAGE_SIZE = 20;
 import type { Notice } from './ui';
 import { useAdminData } from './useAdminData';
 
 type Editing = { kind: 'product'; id?: string } | { kind: 'kit'; id?: string } | null;
+
+/** Small catalog thumbnail: the real photo when there is one, the brand gift placeholder otherwise. */
+function ProductThumb({ src }: { src: string | null }) {
+  return (
+    <span className="cat-thumb" aria-hidden="true">
+      {src ? (
+        <img src={src} alt="" loading="lazy" />
+      ) : (
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="8" width="18" height="4" rx="1" />
+          <path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8" />
+          <path d="M12 8v13" />
+          <path d="M12 8s-4.5.2-4.5-2.3C7.5 3.4 10 3 11 5c.6 1.2 1 3 1 3Z" />
+          <path d="M12 8s4.5.2 4.5-2.3C16.5 3.4 14 3 13 5c-.6 1.2-1 3-1 3Z" />
+        </svg>
+      )}
+    </span>
+  );
+}
 
 /** Accent-insensitive, case-insensitive search text ("limon" finds "Limón"). */
 const searchText = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
@@ -134,12 +154,22 @@ function Content({ user }: { user: AdminSessionUser }) {
           {needle && (tab === 'products' ? visibleProducts.length === 0 : visibleKits.length === 0) && (
             <p className="ad-empty">Sin resultados para “{query.trim()}”.</p>
           )}
+          <div className="cat-cols" aria-hidden="true">
+            <span />
+            <span>{tab === 'products' ? 'Producto' : 'Kit'}</span>
+            <span>{tab === 'products' ? 'Variantes' : 'Tamaño'}</span>
+            <span>Precio</span>
+            <span>{tab === 'products' ? 'Stock disponible' : 'Disponibilidad'}</span>
+            <span>Estado</span>
+            <span />
+          </div>
 
           {tab === 'products' ? (
             <ul className="ad-list" aria-label="Productos">
               {pagedProducts.map((product) => (
                 <li key={product.id} className="ad-card cat-row" data-selected={editing?.kind === 'product' && editing.id === product.id}>
-                  <div>
+                  <ProductThumb src={product.photo?.trim() || product.variants.find((v) => v.photo?.trim())?.photo?.trim() || null} />
+                  <div className="cat-main">
                     <h3>
                       {product.name}
                       {product.example && (
@@ -157,13 +187,25 @@ function Content({ user }: { user: AdminSessionUser }) {
                       {product.variants.length > 0 && ` · ${formatARS(productPrice(product))}`} · {productAvailable(product)} disponibles
                     </p>
                   </div>
+                  <span className="cat-cell">
+                    {product.variants.length} {product.variants.length === 1 ? 'variante' : 'variantes'}
+                  </span>
+                  <span className="cat-cell num">{product.variants.length > 0 ? formatARS(productPrice(product)) : '—'}</span>
+                  <span className="cat-cell num">{productAvailable(product)} disponibles</span>
+                  <span className="cat-cell">
+                    <span className="ad-badge" data-tone={product.active ? 'ok' : undefined}>
+                      {product.active ? 'Activo' : 'Inactivo'}
+                    </span>
+                  </span>
                   <div className="cat-row-actions">
                     <button type="button" className="ad-btn" aria-label={`Editar ${product.name}`} onClick={() => setEditing({ kind: 'product', id: product.id })}>
                       Editar
                     </button>
-                    <button type="button" className="ad-btn" aria-label={`${product.active ? 'Desactivar' : 'Activar'} ${product.name}`} onClick={() => toggleProduct(product)}>
-                      {product.active ? 'Desactivar' : 'Activar'}
-                    </button>
+                    <ActionMenu label={`Acciones para ${product.name}`}>
+                      <button type="button" className="ad-btn ad-menu-danger" aria-label={`${product.active ? 'Desactivar' : 'Activar'} ${product.name}`} onClick={() => toggleProduct(product)}>
+                        {product.active ? 'Desactivar' : 'Activar'}
+                      </button>
+                    </ActionMenu>
                   </div>
                 </li>
               ))}
@@ -172,9 +214,17 @@ function Content({ user }: { user: AdminSessionUser }) {
             <ul className="ad-list" aria-label="Kits">
               {pagedKits.map((kit) => {
                 const available = kitAvailability(kit, kitItems, products).available;
+                const limitingItem = kitItems.find((i) => {
+                  if (i.kitId !== kit.id) return false;
+                  const p = products.find((x) => x.id === i.productId);
+                  return !p || productAvailable(p) < i.quantity;
+                });
+                const limitingName = limitingItem ? (products.find((p) => p.id === limitingItem.productId)?.name ?? null) : null;
+                const availabilityText = available ? 'Disponible hoy' : limitingName ? `Sin stock · falta ${limitingName}` : 'Sin stock hoy';
                 return (
                   <li key={kit.id} className="ad-card cat-row" data-selected={editing?.kind === 'kit' && editing.id === kit.id}>
-                    <div>
+                    <ProductThumb src={kitPhoto(kit)} />
+                    <div className="cat-main">
                       <h3>
                         {kit.name}
                         <span className="ad-badge" data-tone="info">
@@ -182,17 +232,27 @@ function Content({ user }: { user: AdminSessionUser }) {
                         </span>
                         {!kit.active && <span className="ad-badge">Inactivo</span>}
                       </h3>
-                      <p className="meta" title={`${formatARS(kit.price)} · ${available ? 'Disponible hoy' : 'Sin stock hoy'}`}>
-                        {formatARS(kit.price)} · {available ? 'Disponible hoy' : 'Sin stock hoy'}
+                      <p className="meta" title={`${formatARS(kit.price)} · ${availabilityText}`}>
+                        {formatARS(kit.price)} · {availabilityText}
                       </p>
                     </div>
+                    <span className="cat-cell">{kit.size}</span>
+                    <span className="cat-cell num">{formatARS(kit.price)}</span>
+                    <span className="cat-cell">{availabilityText}</span>
+                    <span className="cat-cell">
+                      <span className="ad-badge" data-tone={kit.active ? 'ok' : undefined}>
+                        {kit.active ? 'Activo' : 'Inactivo'}
+                      </span>
+                    </span>
                     <div className="cat-row-actions">
                       <button type="button" className="ad-btn" aria-label={`Editar kit ${kit.name}`} onClick={() => setEditing({ kind: 'kit', id: kit.id })}>
                         Editar
                       </button>
-                      <button type="button" className="ad-btn" aria-label={`${kit.active ? 'Desactivar' : 'Activar'} kit ${kit.name}`} onClick={() => toggleKit(kit)}>
-                        {kit.active ? 'Desactivar' : 'Activar'}
-                      </button>
+                      <ActionMenu label={`Acciones para el kit ${kit.name}`}>
+                        <button type="button" className="ad-btn ad-menu-danger" aria-label={`${kit.active ? 'Desactivar' : 'Activar'} kit ${kit.name}`} onClick={() => toggleKit(kit)}>
+                          {kit.active ? 'Desactivar' : 'Activar'}
+                        </button>
+                      </ActionMenu>
                     </div>
                   </li>
                 );
