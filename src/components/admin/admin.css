@@ -11,6 +11,11 @@ body.admin {
   color: var(--text);
   font-size: var(--text-sm);
   padding-bottom: 4.5rem;
+  /* Admin radius scale (the public --radius-lg 28px reads oversized here):
+     controls 10px, cards 12px, panels/tracks 16px. */
+  --radius-sm: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 }
 
 .admin h1,
@@ -460,7 +465,7 @@ html[data-locked='true'] .ad-nav {
   list-style: none;
 }
 .ad-card {
-  border: 1px solid var(--n-200);
+  border: 1px solid var(--paper-border);
   border-radius: var(--radius-sm);
   background: var(--n-0);
 }
