@@ -7,7 +7,7 @@
 
 body.admin {
   display: block;
-  background: var(--n-0);
+  background: var(--paper-warm);
   color: var(--text);
   font-size: var(--text-sm);
   padding-bottom: 4.5rem;
@@ -23,7 +23,7 @@ body.admin {
   line-height: 1.2;
 }
 .admin h1 {
-  font-size: 1.5rem;
+  font-size: 1.75rem;
 }
 .admin h2 {
   font-size: 1.25rem;
@@ -1367,6 +1367,126 @@ fieldset.assign-item {
   font-weight: 800;
   line-height: 1.1;
   color: var(--ink-deep);
+}
+a.dash-stat {
+  text-decoration: none;
+}
+a.dash-stat:hover {
+  border-color: var(--blue);
+}
+.dash-stat-link {
+  color: var(--blue);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+/* Dashboard: night-blue pending block, recent orders, catalog summary --------------------------- */
+
+.dash-pending {
+  margin-bottom: var(--space-6);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--ink-deep);
+  color: #fff;
+}
+.dash-pending > h2 {
+  margin-bottom: var(--space-4);
+  font-family: var(--font-heading);
+  font-size: 1.375rem;
+  color: #fff;
+}
+.dash-pending-links {
+  margin: 0;
+}
+.dash-pending .home-link {
+  border-color: rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.06);
+  color: #fff;
+}
+.dash-pending .home-link:hover {
+  border-color: var(--lime);
+  background: rgb(255 255 255 / 0.1);
+}
+.dash-pending .home-link-icon {
+  color: var(--lime);
+}
+.dash-pending .count {
+  background: rgb(255 255 255 / 0.14);
+  color: #fff;
+}
+.dash-pending .count[data-alert='true'] {
+  background: var(--lime);
+  color: var(--ink-deep);
+}
+.dash-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.dash-section-head h2 {
+  font-size: 1.125rem;
+}
+.dash-section-head a {
+  color: var(--blue);
+  font-weight: 700;
+  text-decoration: none;
+}
+.dash-section-head a:hover {
+  text-decoration: underline;
+}
+.dash-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  background: var(--n-0);
+}
+.dash-table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+.dash-table th {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--n-200);
+  color: var(--text-soft);
+  font-size: var(--text-xs);
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.dash-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--n-100);
+}
+.dash-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.dash-table tbody tr:hover {
+  background: var(--n-50);
+}
+.dash-code {
+  color: var(--blue);
+  font-family: var(--font-heading);
+  font-weight: 800;
+  text-decoration: none;
+}
+.dash-recents,
+.dash-catalog {
+  margin-bottom: var(--space-6);
+}
+.catalog-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+@media (min-width: 64rem) {
+  .catalog-summary {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* Free-plan usage meters + alert (admin home) --------------------------------------------------- */

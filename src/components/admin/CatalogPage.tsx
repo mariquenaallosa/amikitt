@@ -27,7 +27,9 @@ const searchText = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g,
 
 function Content({ user }: { user: AdminSessionUser }) {
   const { repo, data, reload } = useAdminData();
-  const [tab, setTab] = useState<'products' | 'kits'>('products');
+  const [tab, setTab] = useState<'products' | 'kits'>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'kits' ? 'kits' : 'products',
+  );
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState<Notice>(null);
