@@ -44,6 +44,53 @@ describe('buildWhatsAppMessage', () => {
     expect(msg).not.toContain('cuota');
   });
 
+  it('lists every multi-kit box with its own dedication before aggregated items', () => {
+    const multi: Order = {
+      ...kitOrder,
+      kitTemplateId: undefined,
+      kitName: undefined,
+      kitPrice: undefined,
+      dedication: undefined,
+      total: 38000,
+      kitBoxes: [
+        { kitTemplateId: 'mini-1', kitName: 'Mini 1', kitPrice: 15000, dedication: 'Para vos', sortOrder: 0 },
+        { kitTemplateId: 'mini-1', kitName: 'Mini 1', kitPrice: 15000, dedication: 'Gracias', sortOrder: 1 },
+        { kitTemplateId: 'medio-1', kitName: 'Medio 1', kitPrice: 8000, sortOrder: 2 },
+      ],
+      items: [
+        { productId: 'cream', productName: 'Crema para manos', quantity: 3, unitPrice: 0 },
+        { productId: 'mouthwash', productName: 'Enjuague bucal', quantity: 4, unitPrice: 0 },
+      ],
+    };
+    const msg = buildWhatsAppMessage(multi);
+    expect(msg).toContain('Kits:');
+    expect(msg).toContain('- Mini 1 — Para vos ($15.000)');
+    expect(msg).toContain('- Mini 1 — Gracias ($15.000)');
+    expect(msg).toContain('- Medio 1 ($8.000)');
+    expect(msg).toContain('- 3 x Crema para manos');
+    expect(msg).toContain('- 4 x Enjuague bucal');
+    expect(msg).toContain('$38.000');
+    expect(msg).not.toContain('Dedicatoria:');
+  });
+
+  it('lists predefined boxes and the personalized box in a mixed order', () => {
+    const mixed: Order = {
+      ...kitOrder,
+      kitTemplateId: undefined,
+      kitName: undefined,
+      kitPrice: undefined,
+      dedication: 'Para la custom',
+      total: 18000,
+      customTotal: 3000,
+      kitBoxes: [{ kitTemplateId: 'mini-1', kitName: 'Mini 1', kitPrice: 15000, dedication: 'Para vos', sortOrder: 0 }],
+    };
+    const msg = buildWhatsAppMessage(mixed);
+    expect(msg).toContain('- Mini 1 — Para vos ($15.000)');
+    expect(msg).toContain('- Kit personalizado — Para la custom ($3.000)');
+    expect(msg).toContain('$18.000');
+    expect(msg).not.toContain('Dedicatoria: Para la custom');
+  });
+
   it('labels a custom kit and its per-line prices', () => {
     const custom: Order = {
       ...kitOrder,

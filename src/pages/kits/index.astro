@@ -4,9 +4,27 @@ import PublicKits from '../../components/catalog/PublicKits';
 ---
 
 <Base
-  title="Kits armados | AmiKit"
-  description="Kits de skincare y cuidado personal listos para regalar, en tres tamaños: Mini, Medio y Premium. Entrega en Posadas."
+  title="Kits armados en Posadas: Mini, Medio y Premium | AmiKit"
+  description="Compará qué trae cada tamaño y para quién es. Entrega en Posadas y pedido por WhatsApp."
 >
+  <section class="kits-intro-surface" aria-labelledby="kits-intro-title">
+    <div class="container kits-intro">
+      <div class="kits-intro-copy">
+        <h1 id="kits-intro-title">3 kits armados: Mini, Medio y Premium</h1>
+        <p class="kits-lead">Tres tamaños listos para regalar en Posadas. Elegí el que mejor va con la persona y la ocasión.</p>
+        <a class="btn btn-primary" href="/armar">Personalizá tu kit</a>
+      </div>
+      <figure class="kits-intro-photo">
+        <img
+          src="/img/kit-box-heart-window-citrus-masks.jpg"
+          alt="Caja AmiKit abierta con productos de vitamina C y naranja sobre viruta"
+          width="960"
+          height="1280"
+          fetchpriority="high"
+        />
+      </figure>
+    </div>
+  </section>
   <PublicKits client:only="react" />
   <noscript>
     <p class="container" style="padding-block: 2rem">
@@ -14,3 +32,59 @@ import PublicKits from '../../components/catalog/PublicKits';
     </p>
   </noscript>
 </Base>
+
+<style>
+  .kits-intro-surface {
+    background: var(--paper-warm);
+    color: var(--ink-deep);
+    display: grid;
+    align-items: center;
+  }
+  .kits-intro {
+    padding-block: var(--space-6);
+    display: grid;
+    gap: var(--space-5);
+    align-items: center;
+  }
+  .kits-intro-copy {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .kits-intro h1 {
+    font-size: var(--text-2xl);
+    font-weight: 800;
+    color: var(--ink-deep);
+    line-height: 1.08;
+  }
+  .kits-lead {
+    font-size: var(--text-lg);
+    color: var(--n-700);
+    line-height: 1.5;
+    max-width: 48rem;
+  }
+  .kits-intro-copy .btn-primary {
+    justify-self: start;
+  }
+  .kits-intro-photo {
+    margin: 0;
+    width: 100%;
+    max-height: 30rem;
+    justify-self: stretch;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-md);
+  }
+  .kits-intro-photo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  @media (min-width: 48rem) {
+    .kits-intro {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+    }
+  }
+</style>

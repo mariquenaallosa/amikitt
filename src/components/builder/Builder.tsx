@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { browserStorage, type StorageLike } from '../../data/repository';
 import { createRepository } from '../../data';
+import { catalogFailureCopy, classifyCatalogFailure, type CatalogFailureCopy } from '../../data/catalogFailure';
 import { clearDraft, getDraft, setDraft } from '../../data/draft';
 import {
   PAGE_SIZE,
@@ -12,7 +13,6 @@ import {
   formatARS,
   paginate,
   productAvailable,
-  quantityOf,
   reconcileLines,
   setLineQuantity,
   totalUnits,
@@ -39,19 +39,12 @@ function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-/** Puts back the variant a customer picked, but only while that variant still has stock. */
-function keepVariants(lines: CustomKitLine[], wanted: CustomKitLine[], products: Product[]): CustomKitLine[] {
-  const byId = new Map(products.map((p) => [p.id, p]));
-  return lines.map((line) => {
-    const variantId = wanted.find((w) => w.productId === line.productId)?.variantId;
-    const variant = variantId ? byId.get(line.productId)?.variants.find((v) => v.id === variantId) : undefined;
-    return variant && availableStock(variant) > 0 ? { ...line, variantId: variant.id } : line;
-  });
-}
+const NO_LINES: CustomKitLine[] = [];
 
 export default function Builder() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loadState, setLoadState] = useState<'loading' | 'error' | 'ready'>('loading');
+  const [failure, setFailure] = useState<CatalogFailureCopy | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [lines, setLines] = useState<CustomKitLine[]>([]);
   const [baseKit, setBaseKit] = useState<BaseKit | null>(null);
@@ -111,15 +104,17 @@ export default function Builder() {
         }
         if (draft) {
           const result = reconcileLines(draft.lines, catalog);
-          setLines(keepVariants(result.lines, draft.lines, catalog));
+          setLines(result.lines);
           setBaseKit(toBase(draft.baseKitId));
           if (!requestedBase) setNotice(describeAdjustments(result.adjustments, all));
         }
       }
       setReady(true);
-    })().catch(() => {
+    })().catch((error: unknown) => {
       // No seed fallback: a failed load is shown to the customer with a retry button.
-      if (!cancelled) setLoadState('error');
+      if (cancelled) return;
+      setFailure(catalogFailureCopy(classifyCatalogFailure(error).kind));
+      setLoadState('error');
     });
 
     return () => {
@@ -146,16 +141,21 @@ export default function Builder() {
       const product = byId.get(productId);
       if (!product) return;
       setLines((previous) => {
-        const chosen = variantId ?? previous.find((line) => line.productId === productId)?.variantId;
-        const variant = chosen ? product.variants.find((v) => v.id === chosen) : undefined;
-        const max = variant ? availableStock(variant) : productAvailable(product);
-        const next = setLineQuantity(previous, productId, quantity, max);
-        // setLineQuantity rebuilds the touched line without its variant, so put it back.
-        return variant ? next.map((line) => (line.productId === productId ? { ...line, variantId: variant.id } : line)) : next;
+        const variant = variantId ? product.variants.find((v) => v.id === variantId) : undefined;
+        // An option is capped by its own stock; units with no option chosen by what the product has left.
+        const others = previous.reduce((sum, line) => (line.productId === productId && line.variantId !== variantId ? sum + line.quantity : sum), 0);
+        const max = variant ? availableStock(variant) : Math.max(0, productAvailable(product) - others);
+        return setLineQuantity(previous, productId, quantity, max, variant?.id);
       });
     },
     [byId],
   );
+
+  const linesByProduct = useMemo(() => {
+    const map = new Map<string, CustomKitLine[]>();
+    for (const line of lines) map.set(line.productId, [...(map.get(line.productId) ?? []), line]);
+    return map;
+  }, [lines]);
 
   const clearBox = () => {
     setLines([]);
@@ -189,6 +189,14 @@ export default function Builder() {
             <p className="order-loading" role="status">
               Cargando el catálogo…
             </p>
+          ) : failure?.calm ? (
+            <div className="catalog-error catalog-error-calm" role="status">
+              <h2>{failure.title}</h2>
+              <p>{failure.text}</p>
+              <button type="button" className="btn catalog-error-retry" onClick={() => setAttempt((value) => value + 1)}>
+                {failure.retryLabel}
+              </button>
+            </div>
           ) : (
             <div className="catalog-error" role="alert">
               <h2>No pudimos cargar el catálogo</h2>
@@ -210,13 +218,11 @@ export default function Builder() {
         <BuilderProgress units={units} boxOpen={open} onOpenBox={() => setOpen(true)} />
 
         <div className="builder-intro">
-          <span className="builder-eyebrow">Personalización total</span>
-          <h1>Armá tu kit</h1>
           <p>
             Elegí los productos y mirá el total mientras sumás. El precio es la suma de lo que elijas, sin costo extra por la caja.
           </p>
           <p className="builder-variant-note">
-            Si un producto viene en varias opciones (aroma, sabor o tono), elegimos una al armar tu caja y te lo confirmamos por WhatsApp.
+            Si un producto viene en varias opciones (aroma, sabor o tono), tocá "Elegir opciones" y decidí cuántas querés de cada una.
           </p>
         </div>
 
@@ -301,8 +307,7 @@ export default function Builder() {
                   <ProductCard
                     key={product.id}
                     product={product}
-                    quantity={quantityOf(lines, product.id)}
-                    selectedVariantId={lines.find((line) => line.productId === product.id)?.variantId}
+                    lines={linesByProduct.get(product.id) ?? NO_LINES}
                     onChange={changeQuantity}
                   />
                 ))}
@@ -343,6 +348,7 @@ export default function Builder() {
             total={total}
             open={open}
             onToggle={() => setOpen((value) => !value)}
+            onClose={() => setOpen(false)}
             onChange={changeQuantity}
             onClear={clearBox}
           />

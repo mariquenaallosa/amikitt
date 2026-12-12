@@ -4,9 +4,19 @@ import Builder from '../components/builder/Builder';
 ---
 
 <Base
-  title="Armá tu kit | AmiKit"
-  description="Armá tu kit a medida: elegí los productos, mirá el total mientras sumás y pedilo por WhatsApp. Entrega en Posadas."
+  title="Armá tu kit producto por producto | AmiKit"
+  description="Elegí productos, mirá el total mientras sumás y confirmá por WhatsApp. Stock real, entrega en Posadas."
 >
+  <div class="builder-page-intro-surface">
+    <div class="container builder-page-intro">
+      <h1>Armá tu kit producto por producto</h1>
+      <ul class="builder-page-rules" aria-label="Cómo funciona">
+        <li>Stock real: te confirmamos qué hay antes de armar.</li>
+        <li>Total a la vista mientras sumás.</li>
+        <li>Dedicatoria y entrega coordinadas por WhatsApp.</li>
+      </ul>
+    </div>
+  </div>
   <Builder client:load />
   <noscript>
     <p class="container" style="padding-block: 2rem">
@@ -16,3 +26,28 @@ import Builder from '../components/builder/Builder';
   </noscript>
   <div class="wave-stripe" aria-hidden="true"></div>
 </Base>
+
+<style>
+  .builder-page-intro-surface {
+    background: var(--paper-warm);
+    color: var(--ink-deep);
+  }
+  .builder-page-intro {
+    padding-top: var(--space-6);
+    display: grid;
+    gap: var(--space-2);
+  }
+  .builder-page-intro h1 {
+    font-size: var(--text-2xl);
+    color: var(--ink-deep);
+    line-height: 1.1;
+  }
+  .builder-page-rules {
+    margin: 0;
+    padding-left: 1.1rem;
+    display: grid;
+    gap: var(--space-1);
+    color: var(--n-700);
+    font-size: var(--text-base);
+  }
+</style>

@@ -1,7 +1,7 @@
 import { generateOrderCode } from '../../../src/domain/orderCode';
-import { buildOrderDraft, type CustomerInput, type OrderDraftError } from '../../../src/domain/orders';
+import { buildOrderDraft, type CheckoutSource, type CustomerInput, type OrderDraftError } from '../../../src/domain/orders';
 import type { CustomKitLine } from '../../../src/domain/pricing';
-import type { KitTemplate, KitTemplateItem, Order, OrderItem, OrderStatus, Product, VariantAssignment } from '../../../src/domain/types';
+import type { KitTemplate, KitTemplateItem, Order, OrderItem, OrderKitBox, OrderStatus, Product, VariantAssignment } from '../../../src/domain/types';
 import { isMaintenance } from './appState';
 import { mapKit, mapProduct, mapVariant, type KitItemRow, type KitRow, type ProductRow, type VariantRow } from './catalog';
 
@@ -16,7 +16,7 @@ interface Database {
   batch(statements: Statement[]): Promise<Result[]>;
 }
 
-export type CheckoutSource = { type: 'kit'; kitId: string } | { type: 'custom' };
+export type { CheckoutSource };
 
 export interface CheckoutInput {
   idempotencyKey: string;
@@ -75,33 +75,40 @@ async function loadCheckoutCatalog(db: Database): Promise<CheckoutCatalog> {
 interface OrderRow {
   id: string; code: string; status: Order['status']; kind: Order['kind']; kit_template_id: string | null; kit_name: string | null;
   kit_price: number | null; customer_name: string; fulfillment: Order['fulfillment']; address: string | null; dedication: string | null;
-  payment_method: Order['paymentMethod']; total: number; created_at: string; expires_at: string; confirmed_at: string | null;
+  payment_method: Order['paymentMethod']; total: number; custom_total: number | null; created_at: string; expires_at: string; confirmed_at: string | null;
   assembled_at: string | null; delivered_at: string | null; cancelled_at: string | null;
 }
 
-const ORDER_COLUMNS = `id, code, status, kind, kit_template_id, kit_name, kit_price, customer_name, fulfillment, address, dedication, payment_method, total, created_at, expires_at, confirmed_at, assembled_at, delivered_at, cancelled_at`;
+const ORDER_COLUMNS = `id, code, status, kind, kit_template_id, kit_name, kit_price, customer_name, fulfillment, address, dedication, payment_method, total, custom_total, created_at, expires_at, confirmed_at, assembled_at, delivered_at, cancelled_at`;
 
 async function readSnapshot(db: Database, row: OrderRow): Promise<Order> {
-  const [items, assignments] = await db.batch([
+  const [items, assignments, kitBoxes] = await db.batch([
     db.prepare(`SELECT id, product_id, product_name, quantity, unit_price FROM order_items WHERE order_id = ? ORDER BY sort_order`).bind(row.id),
     db.prepare(`SELECT a.order_item_id, a.variant_id, a.variant_label, a.quantity, a.selected_by FROM order_item_assignments a JOIN order_items i ON i.id = a.order_item_id WHERE i.order_id = ? ORDER BY a.created_at, a.variant_label`).bind(row.id),
+    db.prepare(`SELECT kit_template_id, kit_name, kit_price, dedication, sort_order FROM order_kit_boxes WHERE order_id = ? ORDER BY sort_order`).bind(row.id),
   ]);
   const byItem = new Map<string, VariantAssignment[]>();
   for (const a of assignments.results as { order_item_id: string; variant_id: string; variant_label: string; quantity: number; selected_by: VariantAssignment['selectedBy'] }[]) {
     byItem.set(a.order_item_id, [...(byItem.get(a.order_item_id) ?? []), { variantId: a.variant_id, variantLabel: a.variant_label, quantity: a.quantity, selectedBy: a.selected_by }]);
   }
+  const boxes = (kitBoxes.results as { kit_template_id: string; kit_name: string; kit_price: number; dedication: string | null; sort_order: number }[]).map((box): OrderKitBox => ({
+    kitTemplateId: box.kit_template_id, kitName: box.kit_name, kitPrice: box.kit_price, ...(box.dedication ? { dedication: box.dedication } : {}), sortOrder: box.sort_order,
+  }));
   return toOrder(
     row,
     (items.results as { id: string; product_id: string; product_name: string; quantity: number; unit_price: number }[]).map((item): OrderItem => ({
       productId: item.product_id, productName: item.product_name, quantity: item.quantity, unitPrice: item.unit_price, assignments: byItem.get(item.id) ?? [],
     })),
+    boxes.length ? boxes : undefined,
   );
 }
 
-function toOrder(row: OrderRow, items: OrderItem[]): Order {
+function toOrder(row: OrderRow, items: OrderItem[], kitBoxes?: OrderKitBox[]): Order {
   return {
     id: row.id, code: row.code, status: row.status, kind: row.kind,
     kitTemplateId: row.kit_template_id ?? undefined, kitName: row.kit_name ?? undefined, kitPrice: row.kit_price ?? undefined,
+    ...(kitBoxes ? { kitBoxes } : {}),
+    ...(row.custom_total !== null && row.custom_total !== undefined ? { customTotal: row.custom_total } : {}),
     customerName: row.customer_name, fulfillment: row.fulfillment, address: row.address ?? undefined, dedication: row.dedication ?? undefined,
     paymentMethod: row.payment_method,
     items,
@@ -151,10 +158,10 @@ export async function createOrder(db: Database, input: CheckoutInput): Promise<C
     const code = generateOrderCode(randomUnit);
     const statements: Statement[] = [
       db.prepare(
-        `INSERT INTO orders (id, code, idempotency_key, confirmation_token_hash, status, kind, kit_template_id, kit_name, kit_price, customer_name, fulfillment, address, dedication, payment_method, total, created_at, updated_at, expires_at)
-         VALUES (?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO orders (id, code, idempotency_key, confirmation_token_hash, status, kind, kit_template_id, kit_name, kit_price, customer_name, fulfillment, address, dedication, payment_method, total, custom_total, created_at, updated_at, expires_at)
+         VALUES (?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(orderId, code, input.idempotencyKey, tokenHash, draft.kind, draft.kitTemplateId ?? null, draft.kitName ?? null, draft.kitPrice ?? null,
-        customer.customerName, customer.fulfillment, customer.address ?? null, customer.dedication ?? null, customer.paymentMethod, draft.total, createdAt, createdAt, expiresAt),
+        customer.customerName, customer.fulfillment, customer.address ?? null, draft.customDedication ?? customer.dedication ?? null, customer.paymentMethod, draft.total, draft.customTotal ?? null, createdAt, createdAt, expiresAt),
     ];
     const reserved = new Map<string, number>();
     draft.items.forEach((item, index) => {
@@ -167,6 +174,9 @@ export async function createOrder(db: Database, input: CheckoutInput): Promise<C
         reserved.set(a.variantId, (reserved.get(a.variantId) ?? 0) + a.quantity);
       }
     });
+    for (const box of draft.kitBoxes ?? []) {
+      statements.push(db.prepare(`INSERT INTO order_kit_boxes (id, order_id, kit_template_id, kit_name, kit_price, dedication, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(crypto.randomUUID(), orderId, box.kitTemplateId, box.kitName, box.kitPrice, box.dedication ?? null, box.sortOrder));
+    }
     for (const [variantId, quantity] of reserved) {
       statements.push(db.prepare(`INSERT INTO stock_movements (id, variant_id, order_id, reason, stock_delta, reserved_delta, created_at) VALUES (?, ?, ?, 'reserve', 0, ?, ?)`)
         .bind(`reserve:${orderId}:${variantId}`, variantId, orderId, quantity, createdAt));
@@ -381,9 +391,10 @@ export async function reassignOrder(
 /** Newest first, with items and assignments, for the admin screens. */
 export async function listAdminOrders(db: Database, limit = 500): Promise<Order[]> {
   const rows = await db.prepare(`SELECT ${ORDER_COLUMNS} FROM orders ORDER BY created_at DESC, id LIMIT ?`).bind(limit).all<OrderRow>();
-  const [items, assignments] = await db.batch([
+  const [items, assignments, kitBoxes] = await db.batch([
     db.prepare(`SELECT id, order_id, product_id, product_name, quantity, unit_price FROM order_items WHERE order_id IN (SELECT id FROM orders ORDER BY created_at DESC, id LIMIT ?) ORDER BY sort_order`).bind(limit),
     db.prepare(`SELECT a.order_item_id, a.variant_id, a.variant_label, a.quantity, a.selected_by FROM order_item_assignments a ORDER BY a.created_at, a.variant_label`),
+    db.prepare(`SELECT order_id, kit_template_id, kit_name, kit_price, dedication, sort_order FROM order_kit_boxes WHERE order_id IN (SELECT id FROM orders ORDER BY created_at DESC, id LIMIT ?) ORDER BY sort_order`).bind(limit),
   ]);
   const byItem = new Map<string, VariantAssignment[]>();
   for (const a of assignments.results as { order_item_id: string; variant_id: string; variant_label: string; quantity: number; selected_by: VariantAssignment['selectedBy'] }[]) {
@@ -393,5 +404,9 @@ export async function listAdminOrders(db: Database, limit = 500): Promise<Order[
   for (const item of items.results as { id: string; order_id: string; product_id: string; product_name: string; quantity: number; unit_price: number }[]) {
     byOrder.set(item.order_id, [...(byOrder.get(item.order_id) ?? []), { productId: item.product_id, productName: item.product_name, quantity: item.quantity, unitPrice: item.unit_price, assignments: byItem.get(item.id) ?? [] }]);
   }
-  return rows.results.map((row) => toOrder(row, byOrder.get(row.id) ?? []));
+  const boxesByOrder = new Map<string, OrderKitBox[]>();
+  for (const box of kitBoxes.results as { order_id: string; kit_template_id: string; kit_name: string; kit_price: number; dedication: string | null; sort_order: number }[]) {
+    boxesByOrder.set(box.order_id, [...(boxesByOrder.get(box.order_id) ?? []), { kitTemplateId: box.kit_template_id, kitName: box.kit_name, kitPrice: box.kit_price, ...(box.dedication ? { dedication: box.dedication } : {}), sortOrder: box.sort_order }]);
+  }
+  return rows.results.map((row) => toOrder(row, byOrder.get(row.id) ?? [], boxesByOrder.get(row.id)));
 }

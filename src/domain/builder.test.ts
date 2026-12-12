@@ -179,6 +179,50 @@ describe('reconcileLines', () => {
   });
 });
 
+describe('lines per variant', () => {
+  const mix = product('mix', [variant('mix-a', 'mix', 2, 2), variant('mix-b', 'mix', 3)], 'Mix');
+
+  it('setLineQuantity keeps one line per product and variant', () => {
+    let lines = setLineQuantity([], 'lip', 3, 3, 'lip-lav');
+    lines = setLineQuantity(lines, 'lip', 2, 3, 'lip-coco');
+    expect(lines).toEqual([
+      { productId: 'lip', quantity: 3, variantId: 'lip-lav' },
+      { productId: 'lip', quantity: 2, variantId: 'lip-coco' },
+    ]);
+    expect(setLineQuantity(lines, 'lip', 1, 3, 'lip-lav')[0]).toEqual({ productId: 'lip', quantity: 1, variantId: 'lip-lav' });
+    expect(setLineQuantity(lines, 'lip', 0, 3, 'lip-lav')).toEqual([{ productId: 'lip', quantity: 2, variantId: 'lip-coco' }]);
+  });
+
+  it('quantityOf adds up every variant of the product', () => {
+    const lines = [
+      { productId: 'lip', quantity: 3, variantId: 'lip-lav' },
+      { productId: 'lip', quantity: 2, variantId: 'lip-coco' },
+    ];
+    expect(quantityOf(lines, 'lip')).toBe(5);
+  });
+
+  it('reconcileLines keeps each variant line and clamps it to that variant stock', () => {
+    const result = reconcileLines(
+      [
+        { productId: 'lip', quantity: 3, variantId: 'lip-lav' },
+        { productId: 'lip', quantity: 2, variantId: 'lip-coco' },
+      ],
+      [lip],
+    );
+    expect(result.lines).toEqual([
+      { productId: 'lip', quantity: 2, variantId: 'lip-lav' },
+      { productId: 'lip', quantity: 2, variantId: 'lip-coco' },
+    ]);
+    expect(result.adjustments).toEqual([{ productId: 'lip', wanted: 5, got: 4 }]);
+  });
+
+  it('reconcileLines falls back to a line without variant when the chosen one has no stock', () => {
+    const result = reconcileLines([{ productId: 'mix', quantity: 2, variantId: 'mix-a' }], [mix]);
+    expect(result.lines).toEqual([{ productId: 'mix', quantity: 2 }]);
+    expect(result.adjustments).toEqual([]);
+  });
+});
+
 describe('baseLinesFromKit', () => {
   const items: KitTemplateItem[] = [
     { kitId: 'k', productId: 'lip', quantity: 1 },

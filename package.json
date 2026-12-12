@@ -15,6 +15,7 @@
     "db:migrate:local": "wrangler d1 migrations apply amikit --local",
     "db:migrate:remote": "wrangler d1 migrations apply amikit --remote",
     "preview:cloudflare": "wrangler pages dev dist",
+    "dev:local": "node scripts/dev-local.mjs",
     "deploy:preview": "wrangler pages deploy dist --branch preview",
     "deploy:production": "wrangler pages deploy dist --branch main",
     "admin:create": "node scripts/create-superadmin.mjs"

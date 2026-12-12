@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { apiFetch } from '../../data/api';
+import { catalogFailureCopy, classifyCatalogFailure, type CatalogFailureCopy } from '../../data/catalogFailure';
 import { availabilityLabel, formatARS, kitRecipe } from '../../domain';
 import type { KitTemplate, KitTemplateItem, Product } from '../../domain';
 import './catalog.css';
@@ -13,7 +14,7 @@ export interface PublicCatalog {
 
 export type CatalogState =
   | { status: 'loading' }
-  | { status: 'error'; message: string; retry: () => void }
+  | ({ status: 'error'; retry: () => void } & CatalogFailureCopy)
   | { status: 'ready'; catalog: PublicCatalog };
 
 /** One `/api/catalog` request per page load, shared by every island on the page. */
@@ -31,7 +32,7 @@ function loadCatalog(): Promise<PublicCatalog> {
 
 export function useCatalog(): CatalogState {
   const [attempt, setAttempt] = useState(0);
-  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; catalog: PublicCatalog }>({ status: 'loading' });
+  const [state, setState] = useState<{ status: 'loading' } | ({ status: 'error' } & CatalogFailureCopy) | { status: 'ready'; catalog: PublicCatalog }>({ status: 'loading' });
   const retry = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
@@ -41,13 +42,7 @@ export function useCatalog(): CatalogState {
       (catalog) => !cancelled && setState({ status: 'ready', catalog }),
       (error: unknown) => {
         if (cancelled) return;
-        const maintenance = error instanceof Error && 'code' in error && (error as { code: string }).code === 'maintenance';
-        setState({
-          status: 'error',
-          message: maintenance
-            ? 'Estamos haciendo mejoras en el sitio. Volvé en unos minutos.'
-            : 'No pudimos cargar los kits. Revisá tu conexión y probá de nuevo.',
-        });
+        setState({ status: 'error', ...catalogFailureCopy(classifyCatalogFailure(error).kind) });
       },
     );
     return () => {
@@ -77,11 +72,11 @@ export function CatalogStatus({ state }: { state: Exclude<CatalogState, { status
     );
   }
   return (
-    <div className="kit-state kit-state-error" role="alert">
-      <h2>No pudimos cargar los kits</h2>
-      <p>{state.message}</p>
-      <button type="button" className="btn btn-primary" onClick={state.retry}>
-        Reintentar
+    <div className={state.calm ? 'kit-state kit-state-maintenance' : 'kit-state kit-state-error'} role={state.calm ? 'status' : 'alert'}>
+      <h2>{state.title}</h2>
+      <p>{state.text}</p>
+      <button type="button" className={state.calm ? 'btn kit-state-retry' : 'btn btn-primary'} onClick={state.retry}>
+        {state.retryLabel}
       </button>
     </div>
   );
@@ -110,13 +105,12 @@ export function KitPhoto({ src, alt, caption, tilt = 0, eager = true, sizes }: {
           </picture>
         ) : (
           <div className="placeholder" role="img" aria-label={`${alt}. Foto próximamente.`}>
-            <svg viewBox="0 0 120 160" aria-hidden="true">
-              <rect width="120" height="160" fill="#e8482c" />
-              <path d="M0 0H120L0 110Z" fill="#1a35a0" />
-              <rect x="22" y="70" width="76" height="52" rx="3" fill="#f5d90a" />
-              <path d="M16 70H104L98 52H22Z" fill="#d9bd00" />
-              <rect x="54" y="70" width="12" height="52" fill="#c0e64c" />
-              <path d="M0 148 Q15 140 30 148 T60 148 T90 148 T120 148" stroke="#fff" strokeWidth="3" fill="none" />
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="8" width="18" height="4" rx="1" />
+              <path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8" />
+              <path d="M12 8v13" />
+              <path d="M12 8s-4.5.2-4.5-2.3C7.5 3.4 10 3 11 5c.6 1.2 1 3 1 3Z" />
+              <path d="M12 8s4.5.2 4.5-2.3C16.5 3.4 14 3 13 5c-.6 1.2-1 3-1 3Z" />
             </svg>
             <span>Foto próximamente</span>
           </div>

@@ -1,0 +1,174 @@
+---
+import Base from '../layouts/Base.astro';
+import WaveDivider from '../components/ui/WaveDivider.astro';
+
+const updated = '9 de diciembre de 2026';
+---
+
+<Base
+  title="Términos y condiciones | AmiKit"
+  description="Precios, entrega en Posadas, pago, cancelaciones y datos personales."
+>
+  <div class="terms-surface">
+    <WaveDivider fill="var(--paper-warm)" />
+  <article class="terms container">
+    <header class="terms-head">
+      <h1>Términos y condiciones</h1>
+      <p class="terms-updated">Última actualización: {updated}</p>
+      <p class="terms-lead">
+        Estas son las reglas con las que trabajamos en AmiKit. Si algo no te queda claro, escribinos por WhatsApp
+        antes de hacer tu pedido y lo aclaramos.
+      </p>
+    </header>
+
+    <section aria-labelledby="t-quienes">
+      <h2 id="t-quienes">Quiénes somos</h2>
+      <p>
+        AmiKit vende kits de cuidado personal en Posadas, Misiones. Nos podés escribir por
+        WhatsApp, o encontrarnos en Instagram como{' '}
+        <a href="https://www.instagram.com/amikitmisiones/" rel="noopener">@amikitmisiones</a>.
+      </p>
+    </section>
+
+    <section aria-labelledby="t-productos">
+      <h2 id="t-productos">Productos y precios</h2>
+      <ul>
+        <li>Los precios están en pesos argentinos.</li>
+        <li>
+          Las fotos del catálogo y de los kits son referencias reales. El contenido final de cada caja se confirma con
+          vos según el stock disponible.
+        </li>
+        <li>
+          Si un producto se agota, te proponemos una alternativa y nada se arma sin tu acuerdo.
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="t-pedidos">
+      <h2 id="t-pedidos">Cómo funciona un pedido</h2>
+      <ul>
+        <li>
+          Al enviar el formulario se guarda tu pedido con un código y queda pendiente. Eso todavía no es una compra
+          cerrada: se confirma cuando nos escribís por WhatsApp y lo coordinamos con vos.
+        </li>
+        <li>
+          Los productos se reservan recién cuando confirmamos tu pedido. Si pasan 24 horas y no lo confirmamos, el
+          pedido pendiente vence.
+        </li>
+        <li>Podés pedir con tu nombre y los datos de entrega que prefieras, y agregar una dedicatoria.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="t-entrega">
+      <h2 id="t-entrega">Entrega</h2>
+      <ul>
+        <li>Entregamos solo en Posadas, o podés retirar tu pedido en Posadas.</li>
+        <li>
+          El día, la franja horaria y el punto de entrega se acuerdan con vos directamente por WhatsApp.
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="t-pago">
+      <h2 id="t-pago">Pago</h2>
+      <ul>
+        <li>Se paga por transferencia bancaria anticipada o en efectivo al recibir el pedido en mano.</li>
+        <li>No cobramos cargos extra ni usamos intermediarios de pago.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="t-cancelaciones">
+      <h2 id="t-cancelaciones">Cancelaciones, cambios y devoluciones</h2>
+      <ul>
+        <li>Podés cancelar tu pedido antes de que te lo entreguemos escribiéndonos por WhatsApp.</li>
+        <li>
+          Para consultas sobre cambios, devoluciones o arrepentimiento de la compra, escribinos por WhatsApp y lo
+          resolvemos según la normativa vigente de defensa del consumidor.
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="t-datos">
+      <h2 id="t-datos">Datos personales</h2>
+      <ul>
+        <li>
+          En el pedido te pedimos tu nombre, si retirás o querés envío, la dirección en Posadas cuando corresponde, la
+          dedicatoria y el medio de pago.
+        </li>
+        <li>Usamos esos datos solo para preparar, coordinar y entregar tu pedido, y para comunicarnos con vos.</li>
+        <li>
+          Podés pedirnos por WhatsApp que te mostremos, corrijamos o borremos los datos de tu pedido. Quien tiene a su
+          cargo la protección de datos personales en Argentina es la Agencia de Acceso a la Información Pública.
+        </li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="t-cambios">
+      <h2 id="t-cambios">Cambios en estos términos</h2>
+      <p>
+        Podemos actualizar estos términos. Siempre vale la versión publicada en esta página al momento de hacer tu
+        pedido.
+      </p>
+    </section>
+
+    <p class="terms-back"><a class="btn btn-primary" href="/armar">Armá tu kit</a></p>
+  </article>
+  </div>
+</Base>
+
+<style>
+  .terms-surface {
+    background: var(--paper-warm);
+    color: var(--ink-deep);
+    width: 100%;
+  }
+  .terms-surface :global(.wave-divider-wrapper) {
+    margin-bottom: -1px;
+  }
+  .terms h1 {
+    color: var(--ink-deep);
+  }
+  .terms {
+    max-width: 48rem;
+    padding-block: var(--space-7) var(--space-8);
+    display: grid;
+    gap: var(--space-6);
+  }
+  .terms-head {
+    display: grid;
+    gap: var(--space-3);
+  }
+  .terms-updated {
+    font-size: var(--text-sm);
+    color: var(--n-700);
+  }
+  .terms-lead {
+    font-size: var(--text-lg);
+    line-height: 1.5;
+  }
+  .terms section {
+    display: grid;
+    gap: var(--space-2);
+  }
+  .terms h2 {
+    font-size: var(--text-xl);
+    color: var(--ink-deep);
+  }
+  .terms ul {
+    margin: 0;
+    padding-left: 1.25rem;
+    display: grid;
+    gap: var(--space-2);
+    line-height: 1.55;
+  }
+  .terms p {
+    line-height: 1.55;
+  }
+  .terms a:not(.btn) {
+    color: var(--blue);
+    text-underline-offset: 0.2em;
+  }
+  .terms-back {
+    margin-top: var(--space-3);
+  }
+</style>

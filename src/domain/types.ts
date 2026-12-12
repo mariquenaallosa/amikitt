@@ -75,6 +75,15 @@ export interface OrderItem {
   assignments?: VariantAssignment[];
 }
 
+/** One physical predefined-kit box frozen in a multi-kit order. */
+export interface OrderKitBox {
+  kitTemplateId: string;
+  kitName: string;
+  kitPrice: Money;
+  dedication?: string;
+  sortOrder: number;
+}
+
 export interface Order {
   id: string;
   code: string;
@@ -85,6 +94,10 @@ export interface Order {
   kitName?: string;
   /** Fixed kit price captured when the customer submitted the order. */
   kitPrice?: Money;
+  /** Per-box snapshots for multi-kit orders. Legacy single-kit orders use the fields above. */
+  kitBoxes?: OrderKitBox[];
+  /** Personalized-box subtotal frozen in a mixed order (its dedication uses `dedication`). */
+  customTotal?: Money;
   customerName: string;
   fulfillment: Fulfillment;
   address?: string;

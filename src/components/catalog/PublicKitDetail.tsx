@@ -37,7 +37,7 @@ function KitDetail({ kit, catalog }: { kit: KitTemplate; catalog: PublicCatalog 
           <div className="photo-column">
             <div className="photo-stage">
               <div className="photo-wrapper">
-                <KitPhoto src={kitPhoto(kit)} alt={`Kit ${kit.name}`} caption={kit.size} tilt={-2} eager sizes="(min-width: 48rem) 26rem, 80vw" />
+                <KitPhoto src={kitPhoto(kit)} alt={`Kit ${kit.name}`} caption={kit.size} tilt={0} eager sizes="(min-width: 48rem) 26rem, 80vw" />
                 <span className="sold-out-sticker" aria-hidden="true">
                   Sin stock
                 </span>

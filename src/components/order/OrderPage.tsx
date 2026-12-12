@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { createRepository } from '../../data';
 import { ApiError } from '../../data/api';
+import { getCartBoxes, setKitBoxDedication } from '../../data/cart';
 import { clearProfile, getProfile, setProfile } from '../../data/customerProfile';
 import { getDraft } from '../../data/draft';
 import { placeOrder, tooManyOrdersMessage } from '../../data/orderFlow';
@@ -12,20 +13,19 @@ import {
   aggregateLines,
   describeShortages,
   findShortages,
-  formatARS,
   guardSubmit,
   validateOrderForm,
 } from '../../domain';
 import { WHATSAPP_PHONE } from '../../config';
 import { buildWhatsAppMessage, whatsappUrl } from '../../domain';
-import type { FormErrors, FormField, Order, OrderFormValues, Shortage } from '../../domain';
+import type { CheckoutSource, CustomKitLine, FormErrors, FormField, Order, OrderFormValues, Shortage } from '../../domain';
 import { AlertIcon, ChatIcon } from '../builder/icons';
 import { OrderSummary } from './OrderSummary';
-import { summaryFromKit, summaryFromLines } from './model';
+import { summaryFromKit, summaryFromKits, summaryFromLines, summaryFromMixed } from './model';
 import type { SummaryModel } from './model';
 import './order.css';
 
-type Source = { type: 'kit'; kitId: string } | { type: 'custom' };
+type Source = CheckoutSource;
 
 type View =
   | { state: 'loading' }
@@ -33,8 +33,8 @@ type View =
   | { state: 'unknown-kit' }
   | { state: 'empty-draft' }
   | { state: 'replayed'; order: Order }
-  | { state: 'ready'; source: Source; model: SummaryModel }
-  | { state: 'blocked'; source: Source; model: SummaryModel; shortages: Shortage[] };
+  | { state: 'ready'; source: Source; model: SummaryModel; customLines?: CustomKitLine[] }
+  | { state: 'blocked'; source: Source; model: SummaryModel; shortages: Shortage[]; customLines?: CustomKitLine[] };
 
 const CHECKOUT_MESSAGES: Record<string, string> = {
   maintenance: 'Estamos haciendo mejoras en el sitio. Probá de nuevo en unos minutos.',
@@ -57,7 +57,7 @@ const FIELD_FOCUS_ID: Record<FormField, string> = {
   paymentMethod: 'f-payment-transfer',
 };
 
-const FIELD_ORDER: FormField[] = ['customerName', 'fulfillment', 'address', 'dedication', 'paymentMethod'];
+const FIELD_ORDER: FormField[] = ['customerName', 'fulfillment', 'address', 'paymentMethod', 'dedication'];
 
 function describedBy(...ids: (string | false | undefined)[]): string | undefined {
   const list = ids.filter(Boolean).join(' ');
@@ -85,6 +85,7 @@ export default function OrderPage() {
   const [submitting, setSubmitting] = useState(false);
   const [hasProfile, setHasProfile] = useState(false);
   const [status, setStatus] = useState('');
+  const [customDedication, setCustomDedication] = useState('');
   const storageRef = useRef<StorageLike | null>(null);
   const lastAttemptRef = useRef<number | null>(null);
   const honeypotRef = useRef<HTMLInputElement>(null);
@@ -109,15 +110,47 @@ export default function OrderPage() {
 
     const params = new URLSearchParams(window.location.search);
     const kitId = params.get('kit');
-    const wantsCustom = params.get('source') === 'custom';
+    const cartBoxes = getCartBoxes(storage);
+    const draftLines = aggregateLines(getDraft(storage)?.lines ?? []);
+    // Unified resolution: the entry param is only a hint (except legacy ?kit=);
+    // whatever is actually stored (predefined boxes and/or the custom draft) wins.
+    const wantsMixed = !kitId && cartBoxes.length > 0 && draftLines.length > 0;
+    const wantsCart = !kitId && !wantsMixed && cartBoxes.length > 0;
+    const wantsCustom = !kitId && !wantsMixed && !wantsCart && draftLines.length > 0;
 
     (async () => {
-      if (!kitId && !wantsCustom) {
+      if (!kitId && !wantsCustom && !wantsCart && !wantsMixed) {
         if (!cancelled) setView({ state: 'no-source' });
         return;
       }
       const repository = createRepository();
       const products = await repository.listProducts();
+
+      if ((wantsCart || wantsMixed) && !kitId) {
+        if (cartBoxes.length === 0) {
+          if (!cancelled) setView({ state: 'no-source' });
+          return;
+        }
+        const kitsById = new Map<string, Awaited<ReturnType<typeof repository.getKit>>>();
+        const entries: { kit: NonNullable<Awaited<ReturnType<typeof repository.getKit>>>; dedication?: string }[] = [];
+        for (const box of cartBoxes) {
+          const kit = kitsById.get(box.kitId) ?? (await repository.getKit(box.kitId));
+          if (!kit || !kit.active) {
+            if (!cancelled) setView({ state: 'unknown-kit' });
+            return;
+          }
+          kitsById.set(box.kitId, kit);
+          entries.push({ kit, dedication: box.dedication });
+        }
+        const distinctKitIds = [...new Set(entries.map(({ kit }) => kit.id))];
+        const kitItems = (await Promise.all(distinctKitIds.map((id) => repository.listKitItems(id)))).flat();
+        const model = wantsMixed ? summaryFromMixed(entries, kitItems, draftLines, products) : summaryFromKits(entries, kitItems, products);
+        const expanded = entries.flatMap(({ kit }) => kitItems.filter((item) => item.kitId === kit.id).map((item) => ({ productId: item.productId, quantity: item.quantity })));
+        const shortages = findShortages(wantsMixed ? aggregateLines([...expanded, ...draftLines]) : aggregateLines(expanded), products);
+        const source: Source = wantsMixed ? { type: 'mixed', boxes: cartBoxes } : { type: 'kits', boxes: cartBoxes };
+        if (!cancelled) setView(shortages.length ? { state: 'blocked', source, model, shortages, customLines: wantsMixed ? draftLines : undefined } : { state: 'ready', source, model, customLines: wantsMixed ? draftLines : undefined });
+        return;
+      }
 
       if (kitId) {
         const kit = await repository.getKit(kitId);
@@ -168,6 +201,40 @@ export default function OrderPage() {
     }
   };
 
+  const updateBoxDedication = (index: number, value: string) => {
+    setKitBoxDedication(storageRef.current, index, value);
+    setView((previous) => {
+      if (!(previous.state === 'ready' || previous.state === 'blocked') || (previous.source.type !== 'kits' && previous.source.type !== 'mixed')) return previous;
+      const boxes = previous.source.boxes.map((box, position) => (position === index ? { kitId: box.kitId, ...(value ? { dedication: value } : {}) } : box));
+      const trimmed = value.replace(/\r\n?/g, '\n').trim();
+      const modelBoxes = previous.model.boxes?.map((box, position) => {
+        if (position !== index) return box;
+        const { dedication: _old, ...rest } = box;
+        return trimmed ? { ...rest, dedication: trimmed } : rest;
+      });
+      return { ...previous, source: { ...previous.source, boxes }, model: { ...previous.model, boxes: modelBoxes } };
+    });
+  };
+
+  const updateCustomDedication = (value: string) => {
+    setCustomDedication(value);
+    const trimmed = value.replace(/\r\n?/g, '\n').trim();
+    setView((previous) => {
+      if (!(previous.state === 'ready' || previous.state === 'blocked') || !previous.model.boxes) return previous;
+      return {
+        ...previous,
+        model: {
+          ...previous.model,
+          boxes: previous.model.boxes.map((box) => {
+            if (box.key !== 'custom') return box;
+            const { dedication: _old, ...rest } = box;
+            return trimmed ? { ...rest, dedication: trimmed } : rest;
+          }),
+        },
+      };
+    });
+  };
+
   const forgetMe = () => {
     clearProfile(storageRef.current);
     setHasProfile(false);
@@ -207,17 +274,20 @@ export default function OrderPage() {
 
     try {
       const storage = storageRef.current;
-      const outcome = await placeOrder({ repo: createRepository(), storage, source: view.source, input: result.value });
+      const sourceToSend: Source = view.source.type === 'mixed'
+        ? { ...view.source, dedication: customDedication.replace(/\r\n?/g, '\n').trim() || undefined }
+        : view.source;
+      const outcome = await placeOrder({ repo: createRepository(), storage, source: sourceToSend, input: result.value });
 
       if (!outcome.ok) {
         setSubmitting(false);
         setStatus('');
         if (outcome.reason === 'shortage') {
-          setView({ state: 'blocked', source: view.source, model: view.model, shortages: outcome.shortages });
+          setView({ state: 'blocked', source: view.source, model: view.model, shortages: outcome.shortages, customLines: view.customLines });
         } else if (outcome.reason === 'maintenance') {
           setStatus(CHECKOUT_MESSAGES.maintenance);
         } else {
-          setView({ state: view.source.type === 'kit' ? 'unknown-kit' : 'empty-draft' });
+          setView({ state: view.source.type === 'custom' ? 'empty-draft' : 'unknown-kit' });
         }
         return;
       }
@@ -248,10 +318,10 @@ export default function OrderPage() {
     }
   };
 
-  const renderHeader = (subtitle?: string) => (
+  const renderHeader = (subtitle?: string, title = 'Tu pedido') => (
     <header className="order-header">
       <span className="order-eyebrow">Paso final</span>
-      <h1 className="order-title">Tu pedido</h1>
+      <h1 className="order-title">{title}</h1>
       {subtitle && <p className="order-lead">{subtitle}</p>}
     </header>
   );
@@ -327,11 +397,13 @@ export default function OrderPage() {
 
   const { model, source } = view;
   const isCustom = source.type === 'custom';
+  const isMulti = source.type === 'kits' || source.type === 'mixed';
+  const isMixed = source.type === 'mixed';
   const actions = isCustom ? (
     <a className="receipt-link" href="/armar">
       Editar mi kit
     </a>
-  ) : (
+  ) : isMulti ? undefined : (
     <a className="receipt-link" href="/kits">
       Elegir otro kit
     </a>
@@ -339,18 +411,23 @@ export default function OrderPage() {
 
   const errorCount = Object.keys(errors).length;
   const dedicationLength = values.dedication.replace(/\r\n?/g, '\n').trim().length;
+  // The WhatsApp handoff only happens for a valid order: keep the submit
+  // disabled until every required field passes the same domain validation
+  // that onSubmit re-checks (name, fulfillment, address if delivery, payment).
+  const requiredComplete = validateOrderForm(values).ok;
 
   return (
     <div className="order container">
       {renderHeader(
         view.state === 'blocked'
           ? 'Revisá tu kit antes de seguir.'
-          : 'Revisá tu kit, completá tus datos y mandanos el pedido por WhatsApp.',
+          : 'Revisá el resumen, elegí entrega y pago, y enviá el pedido por WhatsApp.',
+        view.state === 'blocked' ? 'Tu pedido' : 'Completá tu pedido',
       )}
 
       <div className="order-layout">
         <div className="order-side">
-          <OrderSummary model={model} actions={actions} />
+          <OrderSummary model={model} actions={actions} showBoxDedications={false} />
         </div>
 
         {view.state === 'blocked' ? (
@@ -365,6 +442,10 @@ export default function OrderPage() {
               {isCustom ? (
                 <a className="btn btn-primary" href="/armar">
                   Editar mi kit
+                </a>
+              ) : isMulti ? (
+                <a className="btn btn-primary" href="/kits">
+                  Elegir otros kits
                 </a>
               ) : (
                 <>
@@ -412,14 +493,11 @@ export default function OrderPage() {
 
             <fieldset
               className="field choice-group"
-              aria-describedby={describedBy('f-fulfillment-hint', errors.fulfillment && 'f-fulfillment-error')}
+              aria-describedby={describedBy(errors.fulfillment && 'f-fulfillment-error')}
             >
               <legend>
                 ¿Cómo lo recibís? <span className="req">(obligatorio)</span>
               </legend>
-              <p id="f-fulfillment-hint" className="hint">
-                Solo entregamos en Posadas. El costo del envío lo coordinamos con vos por WhatsApp.
-              </p>
               <label className="choice" htmlFor="f-fulfillment-pickup">
                 <input
                   id="f-fulfillment-pickup"
@@ -470,30 +548,6 @@ export default function OrderPage() {
               </div>
             )}
 
-            <div className="field">
-              <label htmlFor="f-dedication">Dedicatoria (opcional)</label>
-              <p id="f-dedication-hint" className="hint">
-                Si es un regalo, escribí el mensaje que querés que lleve.
-              </p>
-              <textarea
-                id="f-dedication"
-                name="dedication"
-                rows={3}
-                value={values.dedication}
-                onChange={(e) => update('dedication', e.target.value)}
-                aria-invalid={errors.dedication ? true : undefined}
-                aria-describedby={describedBy('f-dedication-hint', 'f-dedication-count', errors.dedication && 'f-dedication-error')}
-              />
-              <p
-                id="f-dedication-count"
-                className="counter num"
-                data-over={dedicationLength > DEDICATION_MAX ? 'true' : undefined}
-              >
-                {dedicationLength} de {DEDICATION_MAX} caracteres
-              </p>
-              <FieldError id="f-dedication-error" message={errors.dedication} />
-            </div>
-
             <fieldset
               className="field choice-group"
               aria-describedby={describedBy('f-payment-hint', errors.paymentMethod && 'f-payment-error')}
@@ -502,7 +556,7 @@ export default function OrderPage() {
                 ¿Cómo pagás? <span className="req">(obligatorio)</span>
               </legend>
               <p id="f-payment-hint" className="hint">
-                En el sitio no se paga nada: el pago lo arreglamos con vos por WhatsApp cuando confirmemos el pedido.
+                El pago se coordina por WhatsApp al confirmar el pedido; no se paga en el sitio.
               </p>
               <label className="choice" htmlFor="f-payment-transfer">
                 <input
@@ -533,6 +587,76 @@ export default function OrderPage() {
               <FieldError id="f-payment-error" message={errors.paymentMethod} />
             </fieldset>
 
+            {isMulti && (source.type === 'kits' || source.type === 'mixed') && (
+              <section className="cart-boxes" aria-label="Dedicatorias por caja">
+                <h2 className="cart-boxes-title">Dedicatoria por caja</h2>
+                <p className="hint">Escribí un mensaje para cada caja, si es un regalo.</p>
+                {source.boxes.map((box, index) => {
+                  const summaryBox = model.boxes?.[index];
+                  const boxDedication = box.dedication ?? '';
+                  return (
+                    <div className="field cart-box" key={`${box.kitId}-${index}`}>
+                      <label htmlFor={`f-box-dedication-${index}`}>
+                        Caja {index + 1}: {summaryBox?.title ?? box.kitId} <span className="req">(opcional)</span>
+                      </label>
+                      <input
+                        id={`f-box-dedication-${index}`}
+                        name={`dedication-${index}`}
+                        type="text"
+                        value={boxDedication}
+                        maxLength={DEDICATION_MAX}
+                        placeholder="Escribí el mensaje para esta caja"
+                        onChange={(e) => updateBoxDedication(index, e.target.value)}
+                      />
+                    </div>
+                  );
+                })}
+              </section>
+            )}
+
+            {isMixed && (
+              <section className="field cart-box" aria-label="Kit personalizado">
+                <h2 className="cart-boxes-title">Tu caja personalizada</h2>
+                <div className="field">
+                  <label htmlFor="f-custom-dedication">Dedicatoria de esta caja (opcional)</label>
+                  <input
+                    id="f-custom-dedication"
+                    type="text"
+                    value={customDedication}
+                    maxLength={DEDICATION_MAX}
+                    placeholder="Escribí el mensaje para esta caja"
+                    onChange={(event) => updateCustomDedication(event.target.value)}
+                  />
+                </div>
+              </section>
+            )}
+
+            {!isMulti && (
+            <div className="field">
+              <label htmlFor="f-dedication">Dedicatoria (opcional)</label>
+              <p id="f-dedication-hint" className="hint">
+                Si es un regalo, escribí el mensaje que querés que lleve.
+              </p>
+              <textarea
+                id="f-dedication"
+                name="dedication"
+                rows={3}
+                value={values.dedication}
+                onChange={(e) => update('dedication', e.target.value)}
+                aria-invalid={errors.dedication ? true : undefined}
+                aria-describedby={describedBy('f-dedication-hint', 'f-dedication-count', errors.dedication && 'f-dedication-error')}
+              />
+              <p
+                id="f-dedication-count"
+                className="counter num"
+                data-over={dedicationLength > DEDICATION_MAX ? 'true' : undefined}
+              >
+                {dedicationLength} de {DEDICATION_MAX} caracteres
+              </p>
+              <FieldError id="f-dedication-error" message={errors.dedication} />
+            </div>
+            )}
+
             {/* Honeypot: real people never see or reach this field. Demo-level only. */}
             <div className="hp" aria-hidden="true">
               <label htmlFor="f-website">No completar este campo</label>
@@ -540,17 +664,19 @@ export default function OrderPage() {
             </div>
 
             <div className="submit-block">
-              <p className="submit-total">
-                <span>Total sin envío</span>
-                <span className="num">{formatARS(model.total)}</span>
-              </p>
-              <button type="submit" className="btn btn-primary submit-btn" disabled={submitting}>
+              <button type="submit" className="btn btn-primary submit-btn" disabled={submitting || !requiredComplete}>
                 <ChatIcon />
                 <span>{submitting ? 'Guardando tu pedido…' : 'Enviar pedido por WhatsApp'}</span>
               </button>
+              {!requiredComplete && !submitting && (
+                <p className="submit-note">Completá los campos obligatorios (nombre, entrega y pago) para enviar el pedido.</p>
+              )}
               <p className="submit-note">
                 Guardamos tu pedido y se abre WhatsApp con el mensaje listo para mandar. Queda pendiente hasta que lo
                 confirmemos: hasta entonces no reservamos los productos.
+              </p>
+              <p className="submit-note">
+                Podés leer nuestros <a href="/terminos">términos y condiciones</a>.
               </p>
               <p className="submit-note">
                 Guardamos tu nombre, entrega y forma de pago en este dispositivo para la próxima vez.{' '}

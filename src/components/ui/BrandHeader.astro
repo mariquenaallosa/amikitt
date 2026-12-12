@@ -1,5 +1,6 @@
 ---
 import InstagramIcon from '../InstagramIcon.astro';
+import { CartTab } from '../cart/CartTab';
 
 interface Props {
   currentPath?: string;
@@ -7,12 +8,9 @@ interface Props {
 }
 
 const {
-  currentPath = Astro.url.pathname,
   class: className = '',
 } = Astro.props;
 
-const isKits = currentPath.startsWith('/kits');
-const isArmar = currentPath.startsWith('/armar');
 ---
 
 <a class="skip-link" href="#contenido">Saltar al contenido</a>
@@ -25,23 +23,8 @@ const isArmar = currentPath.startsWith('/armar');
     </a>
     <nav aria-label="Principal">
       <ul class="nav-list">
-        <li>
-          <a
-            class="nav-link"
-            href="/kits"
-            aria-current={isKits ? 'page' : undefined}
-          >
-            Kits
-          </a>
-        </li>
-        <li>
-          <a
-            class="btn btn-primary nav-cta"
-            href="/armar"
-            aria-current={isArmar ? 'page' : undefined}
-          >
-            Armá tu kit
-          </a>
+        <li class="nav-cart-item">
+          <CartTab client:load />
         </li>
         <li>
           <a
@@ -76,6 +59,9 @@ const isArmar = currentPath.startsWith('/armar');
   }
 
   .wordmark {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
     font-family: var(--font-script);
     font-weight: 700;
     font-size: 2.25rem;
@@ -97,23 +83,6 @@ const isArmar = currentPath.startsWith('/armar');
     list-style: none;
   }
 
-  .nav-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.75rem;
-    padding-inline: var(--space-2);
-    font-weight: 700;
-    font-size: var(--text-sm);
-    color: var(--text-on-blue);
-    text-decoration: none;
-    border-radius: var(--radius-sm);
-    transition: color var(--duration) var(--ease-out);
-  }
-  .nav-link:hover,
-  .nav-link[aria-current='page'] {
-    color: var(--lime);
-  }
-
   .nav-icon {
     display: inline-flex;
     align-items: center;
@@ -128,10 +97,23 @@ const isArmar = currentPath.startsWith('/armar');
     color: var(--lime);
   }
 
-  .nav-cta {
-    min-height: 2.75rem;
-    padding: var(--space-2) var(--space-4);
-    font-size: var(--text-sm);
+  .nav-cart-item {
+    display: block;
+  }
+
+  @media (min-width: 64rem) {
+    .site-header {
+      position: sticky;
+      top: 0;
+    }
+
+    :global(html) {
+      scroll-padding-top: 5rem;
+    }
+
+    .nav-cart-item {
+      display: block;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

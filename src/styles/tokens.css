@@ -39,11 +39,11 @@
   --bg: var(--blue);
   --surface: var(--n-0);
   --text-on-blue: #f4f6fd;
-  --text-on-blue-soft: #d3daf1;
+  --text-on-blue-soft: #e8edfc;
   --text: var(--n-900);
   --text-soft: var(--n-700);
   --accent: var(--lime);
-  --focus: var(--box-yellow);
+  --focus: var(--ink-deep);
   --danger: #b3261e;
 
   /* Spacing (4px base) */

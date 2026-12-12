@@ -5,6 +5,7 @@ import type {
   KitTemplateItem,
   Order,
   OrderItem,
+  OrderKitBox,
   Product,
   StockMovement,
   VariantAssignment,
@@ -79,7 +80,27 @@ export function allocateVariants(product: Product, quantity: number, variantId?:
   return remaining === 0 ? assignments : null;
 }
 
-export type OrderDraftError = 'unknown_product' | 'unknown_kit' | 'insufficient_stock' | 'variant_required' | 'unknown_variant';
+export type OrderDraftError = 'unknown_product' | 'unknown_kit' | 'insufficient_stock' | 'variant_required' | 'unknown_variant' | 'invalid_dedication';
+
+export interface KitBoxInput {
+  kitId: string;
+  dedication?: string;
+}
+
+export type CheckoutSource =
+  | { type: 'kit'; kitId: string }
+  | { type: 'kits'; boxes: KitBoxInput[] }
+  | { type: 'mixed'; boxes: KitBoxInput[]; dedication?: string }
+  | { type: 'custom' };
+
+const DEDICATION_MAX_LENGTH = 160;
+
+function normalizeBoxDedication(value: string | undefined): string | undefined | null {
+  if (value === undefined) return undefined;
+  const dedication = value.replace(/\r\n?/g, '\n').trim();
+  if (dedication.length > DEDICATION_MAX_LENGTH) return null;
+  return dedication || undefined;
+}
 
 export interface OrderDraftItem {
   productId: string;
@@ -96,6 +117,9 @@ export interface OrderDraft {
   kitTemplateId?: string;
   kitName?: string;
   kitPrice?: number;
+  kitBoxes?: OrderKitBox[];
+  customTotal?: number;
+  customDedication?: string;
   items: OrderDraftItem[];
   total: number;
 }
@@ -105,38 +129,128 @@ export interface OrderDraft {
  * allocated by the system. Duplicate product lines are aggregated before allocation.
  */
 export function buildOrderDraft(input: {
-  source: { type: 'kit'; kitId: string } | { type: 'custom' };
+  source: CheckoutSource;
   lines: CustomKitLine[];
   products: Product[];
   kits: KitTemplate[];
   kitItems: KitTemplateItem[];
 }): { ok: true; draft: OrderDraft } | { ok: false; code: OrderDraftError } {
   const productsById = new Map(input.products.map((product) => [product.id, product]));
+  const kitsById = new Map(input.kits.map((candidate) => [candidate.id, candidate]));
   const source = input.source;
   const kit = source.type === 'kit' ? input.kits.find((candidate) => candidate.id === source.kitId && candidate.active) : undefined;
   if (source.type === 'kit' && !kit) return { ok: false, code: 'unknown_kit' };
-  const rawLines: CustomKitLine[] = kit
-    ? input.kitItems
-        .filter((item) => item.kitId === kit.id)
-        .map((item) => ({ productId: item.productId, quantity: item.quantity, variantId: input.lines.find((line) => line.productId === item.productId)?.variantId }))
-    : input.lines;
+
+  let kitBoxes: OrderKitBox[] | undefined;
+  let boxesTotal = 0;
+  let customDedication: string | undefined;
+  let rawLines: CustomKitLine[];
+  if (source.type === 'kits' || source.type === 'mixed') {
+    if (source.boxes.length === 0) return { ok: false, code: 'unknown_kit' };
+    if (source.type === 'mixed') {
+      if (input.lines.length === 0 || input.lines.some((line) => !line.variantId)) return { ok: false, code: 'variant_required' };
+      const normalized = normalizeBoxDedication(source.dedication);
+      if (normalized === null) return { ok: false, code: 'invalid_dedication' };
+      customDedication = normalized;
+    }
+    kitBoxes = [];
+    rawLines = [];
+    for (const [sortOrder, box] of source.boxes.entries()) {
+      const boxKit = box.kitId ? kitsById.get(box.kitId) : undefined;
+      if (!boxKit || !boxKit.active) return { ok: false, code: 'unknown_kit' };
+      const dedication = normalizeBoxDedication(box.dedication);
+      if (dedication === null) return { ok: false, code: 'invalid_dedication' };
+      kitBoxes.push({
+        kitTemplateId: boxKit.id,
+        kitName: boxKit.name,
+        kitPrice: boxKit.price,
+        ...(dedication ? { dedication } : {}),
+        sortOrder,
+      });
+      boxesTotal += boxKit.price;
+      for (const item of input.kitItems.filter((candidate) => candidate.kitId === boxKit.id)) {
+        rawLines.push({
+          productId: item.productId,
+          quantity: item.quantity,
+          variantId: source.type === 'mixed' ? undefined : input.lines.find((line) => line.productId === item.productId)?.variantId,
+        });
+      }
+    }
+    if (source.type === 'mixed') rawLines.push(...input.lines);
+  } else {
+    rawLines = kit
+      ? input.kitItems
+          .filter((item) => item.kitId === kit.id)
+          .map((item) => ({ productId: item.productId, quantity: item.quantity, variantId: input.lines.find((line) => line.productId === item.productId)?.variantId }))
+      : input.lines;
+  }
+  // One group per product and variant; a custom order can split a product across variants.
   const merged = new Map<string, CustomKitLine>();
   for (const line of rawLines) {
-    const current = merged.get(line.productId);
-    merged.set(line.productId, { productId: line.productId, quantity: (current?.quantity ?? 0) + line.quantity, variantId: line.variantId ?? current?.variantId });
+    const key = `${line.productId}\u0000${line.variantId ?? ''}`;
+    const current = merged.get(key);
+    merged.set(key, { productId: line.productId, quantity: (current?.quantity ?? 0) + line.quantity, variantId: line.variantId });
   }
+  // A product's groups become one item, so the order keeps one line per product with its assignments.
+  const groups = new Map<string, CustomKitLine[]>();
+  for (const line of merged.values()) groups.set(line.productId, [...(groups.get(line.productId) ?? []), line]);
   const items: OrderDraftItem[] = [];
-  for (const line of merged.values()) {
-    const product = productsById.get(line.productId);
+  for (const [productId, productLines] of groups) {
+    const product = productsById.get(productId);
     if (!product || !product.active) return { ok: false, code: 'unknown_product' };
-    if (source.type === 'custom' && !line.variantId) return { ok: false, code: 'variant_required' };
-    if (line.variantId && !product.variants.some((variant) => variant.id === line.variantId)) return { ok: false, code: 'unknown_variant' };
-    const assignments = allocateVariants(product, line.quantity, line.variantId);
-    if (!assignments) return { ok: false, code: 'insufficient_stock' };
-    items.push({ productId: product.id, productName: product.name, quantity: line.quantity, unitPrice: product.price, lineTotal: product.price * line.quantity, assignments });
+    const assignments: VariantAssignment[] = [];
+    // Reserve customer-chosen variants first, then allocate the remaining
+    // (predefined) units against what is left of the same product's stock.
+    const remaining = new Map(product.variants.map((variant) => [variant.id, availableStock(variant)]));
+    const orderedLines = [...productLines.filter((line) => line.variantId), ...productLines.filter((line) => !line.variantId)];
+    for (const line of orderedLines) {
+      if (source.type === 'custom' && !line.variantId) return { ok: false, code: 'variant_required' };
+      if (line.variantId && !product.variants.some((variant) => variant.id === line.variantId)) return { ok: false, code: 'unknown_variant' };
+      if (line.variantId) {
+        if ((remaining.get(line.variantId) ?? 0) < line.quantity) return { ok: false, code: 'insufficient_stock' };
+        remaining.set(line.variantId, (remaining.get(line.variantId) ?? 0) - line.quantity);
+        assignments.push({ variantId: line.variantId, variantLabel: product.variants.find((variant) => variant.id === line.variantId)!.label, quantity: line.quantity, selectedBy: 'customer' });
+      } else {
+        const poolProduct: Product = {
+          ...product,
+          variants: product.variants.map((variant) => ({ ...variant, stock: variant.stock - ((product.variants.find((candidate) => candidate.id === variant.id) ? availableStock(variant) - (remaining.get(variant.id) ?? 0) : 0)) })),
+        };
+        const allocated = allocateVariants(poolProduct, line.quantity);
+        if (!allocated) return { ok: false, code: 'insufficient_stock' };
+        for (const assignment of allocated) remaining.set(assignment.variantId, (remaining.get(assignment.variantId) ?? 0) - assignment.quantity);
+        assignments.push(...allocated);
+      }
+    }
+    const quantity = productLines.reduce((sum, line) => sum + line.quantity, 0);
+    // One assignment row per variant (DB uniqueness): predefined system units and
+    // customer-chosen units of the same variant in a mixed order merge into one row.
+    const mergedAssignments = new Map<string, VariantAssignment>();
+    for (const assignment of assignments) {
+      const current = mergedAssignments.get(assignment.variantId);
+      mergedAssignments.set(assignment.variantId, current
+        ? { ...current, quantity: current.quantity + assignment.quantity, selectedBy: assignment.selectedBy === 'customer' ? 'customer' : current.selectedBy }
+        : assignment);
+    }
+    items.push({ productId: product.id, productName: product.name, quantity, unitPrice: product.price, lineTotal: product.price * quantity, assignments: [...mergedAssignments.values()] });
   }
-  const total = kit ? kit.price : items.reduce((sum, item) => sum + item.lineTotal, 0);
-  return { ok: true, draft: { kind: source.type, kitTemplateId: kit?.id, kitName: kit?.name, kitPrice: kit?.price, items, total } };
+  const customTotal = source.type === 'mixed'
+    ? input.lines.reduce((sum, line) => sum + (productsById.get(line.productId)?.price ?? 0) * line.quantity, 0)
+    : undefined;
+  const total = source.type === 'kits' || source.type === 'mixed' ? boxesTotal + (customTotal ?? 0) : kit ? kit.price : items.reduce((sum, item) => sum + item.lineTotal, 0);
+  return {
+    ok: true,
+    draft: {
+      kind: source.type === 'custom' ? 'custom' : 'kit',
+      kitTemplateId: kit?.id,
+      kitName: kit?.name,
+      kitPrice: kit?.price,
+      kitBoxes,
+      customTotal,
+      customDedication,
+      items,
+      total,
+    },
+  };
 }
 
 function baseOrder(input: CustomerInput, meta: OrderMeta): Omit<Order, 'kind' | 'items' | 'total'> {
@@ -225,9 +339,11 @@ export function priceFreeze(order: Order, products: Product[]): Order {
     return { ...item, unitPrice: productPrice(product) };
   });
   const total =
-    order.kind === 'kit' && order.kitPrice !== undefined
-      ? order.kitPrice
-      : items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
+    order.kitBoxes && order.kitBoxes.length > 0
+      ? order.kitBoxes.reduce((sum, box) => sum + box.kitPrice, 0) + (order.customTotal ?? 0)
+      : order.kind === 'kit' && order.kitPrice !== undefined
+        ? order.kitPrice
+        : items.reduce((sum, i) => sum + i.unitPrice * i.quantity, 0);
   return { ...order, items, total };
 }
 

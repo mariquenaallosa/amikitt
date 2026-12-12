@@ -155,6 +155,104 @@
   line-height: 1.45;
 }
 
+.receipt-boxes {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px dashed var(--paper-border);
+}
+
+.receipt-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-3);
+  padding-block: var(--space-2);
+  border-bottom: 1px solid var(--paper-border);
+}
+
+.receipt-products summary {
+  cursor: pointer;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: var(--text-sm);
+  color: var(--blue);
+  padding-block: var(--space-2);
+}
+
+.receipt-products .receipt-lines {
+  border-top: 0;
+}
+
+.receipt-box-name {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  color: var(--ink-deep);
+  overflow-wrap: anywhere;
+}
+
+.receipt-box-price {
+  font-family: var(--font-heading);
+  font-weight: 800;
+  color: var(--ink-deep);
+  white-space: nowrap;
+}
+
+.receipt-box-dedication {
+  grid-column: 1 / -1;
+  font-size: var(--text-sm);
+  color: var(--n-700);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.receipt-box-lines {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2) 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--paper-border);
+  font-size: var(--text-sm);
+  color: var(--n-700);
+}
+
+.cart-boxes {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.cart-boxes-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 800;
+  font-size: var(--text-lg);
+  color: var(--ink-deep);
+}
+
+.cart-box {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.cart-boxes .cart-box + .cart-box {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--paper-border);
+}
+
+.custom-box-lines {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--n-700);
+  font-size: var(--text-sm);
+}
+
 .receipt-lines {
   display: grid;
   gap: var(--space-1);
@@ -436,6 +534,12 @@
   background: #ffffff;
 }
 
+/* Choice cards live inside .field, whose generic label reset zeroes padding;
+   this more specific rule restores the card inset. */
+.field label.choice {
+  padding: var(--space-3) var(--space-4);
+}
+
 .choice input {
   flex: none;
   width: 1.25rem;
@@ -527,22 +631,6 @@
   margin-top: var(--space-2);
 }
 
-.submit-total {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-3);
-  font-family: var(--font-heading);
-  font-weight: 800;
-  color: var(--ink-deep);
-}
-
-.submit-total .num {
-  font-size: var(--text-2xl);
-  color: var(--ink-deep);
-  font-variant-numeric: tabular-nums;
-}
-
 .submit-btn {
   width: 100%;
   min-height: 3.5rem;
@@ -554,6 +642,28 @@
   color: var(--n-700);
   line-height: 1.45;
   margin: 0;
+}
+
+/* Mobile: the submit action stays fixed like the builder's box bar. */
+@media (max-width: 63.999rem) {
+  .order-surface {
+    padding-bottom: calc(var(--space-8) + 5.5rem);
+  }
+  .submit-block {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    margin: 0;
+    padding: var(--space-3) var(--gutter) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+    background: var(--paper-warm);
+    border-top: 2px solid var(--lime);
+    box-shadow: 0 -8px 24px rgb(27 26 58 / 0.25);
+  }
+  .submit-note {
+    display: none;
+  }
 }
 
 .link-button {
@@ -816,7 +926,7 @@
     grid-column: 2;
     grid-row: 1;
     position: sticky;
-    top: var(--space-4);
+    top: calc(4rem + var(--space-4));
   }
 
   .order-layout > :not(.order-side),
@@ -841,4 +951,13 @@
     transition: none !important;
     animation: none !important;
   }
+}
+
+/* The option the customer chose for a line (aroma, flavour, shade). */
+.receipt-variant {
+  display: block;
+  margin-top: 0.15rem;
+  font-weight: 400;
+  font-size: var(--text-xs);
+  color: var(--n-700);
 }

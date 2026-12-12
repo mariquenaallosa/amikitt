@@ -1,16 +1,18 @@
 import { env } from 'cloudflare:test';
 import schema from '../../migrations/0001_initial.sql?raw';
 import checkoutAttemptsSchema from '../../migrations/0002_checkout_attempts.sql?raw';
+import orderKitBoxesSchema from '../../migrations/0003_order_kit_boxes.sql?raw';
+import orderCustomTotalSchema from '../../migrations/0004_order_custom_total.sql?raw';
 
 const TABLES = [
   'r2_cleanup_queue', 'maintenance_events', 'cron_runs', 'order_events',
-  'stock_movements', 'order_item_assignments', 'order_items', 'orders',
+  'stock_movements', 'order_item_assignments', 'order_kit_boxes', 'order_items', 'orders',
   'kit_items', 'kits', 'variants', 'products', 'auth_attempts',
   'admin_sessions', 'admin_users', 'app_state', 'checkout_attempts',
 ];
 
-const SCHEMA_STATEMENTS = `${schema}\n${checkoutAttemptsSchema}`.match(
-  /(?:CREATE TRIGGER[\s\S]*?END;|(?:CREATE TABLE|INSERT INTO|CREATE INDEX)[\s\S]*?;)/g,
+const SCHEMA_STATEMENTS = `${schema}\n${checkoutAttemptsSchema}\n${orderKitBoxesSchema}\n${orderCustomTotalSchema}`.match(
+  /(?:CREATE TRIGGER[\s\S]*?END;|(?:CREATE TABLE|INSERT INTO|CREATE INDEX|ALTER TABLE)[\s\S]*?;)/g,
 ) ?? [];
 
 export async function resetDb(): Promise<void> {

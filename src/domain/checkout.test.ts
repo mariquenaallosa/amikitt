@@ -3,6 +3,8 @@ import {
   DEDICATION_MAX,
   MIN_SUBMIT_GAP_MS,
   aggregateLines,
+  canAddKitBox,
+  cartShortages,
   describeShortages,
   findShortages,
   guardSubmit,
@@ -126,6 +128,45 @@ describe('aggregateLines', () => {
       ]),
     ).toEqual([{ productId: 'a', quantity: 3 }]);
   });
+
+  it('keeps one line per product and variant', () => {
+    expect(
+      aggregateLines([
+        { productId: 'a', quantity: 1, variantId: 'a-aloe' },
+        { productId: 'a', quantity: 2, variantId: 'a-aloe' },
+        { productId: 'a', quantity: 1, variantId: 'a-coco' },
+        { productId: 'a', quantity: 2 },
+        { productId: 'b', quantity: 1 },
+      ]),
+    ).toEqual([
+      { productId: 'a', quantity: 3, variantId: 'a-aloe' },
+      { productId: 'a', quantity: 1, variantId: 'a-coco' },
+      { productId: 'a', quantity: 2 },
+      { productId: 'b', quantity: 1 },
+    ]);
+  });
+});
+
+describe('findShortages by variant', () => {
+  const lip = product('lip', [variant('lip-coco', 'lip', 3), variant('lip-lav', 'lip', 2)], 'Bálsamo labial');
+
+  it('reports a variant that cannot cover its line even when the product has more in total', () => {
+    expect(findShortages([{ productId: 'lip', quantity: 4, variantId: 'lip-lav' }], [lip])).toEqual([
+      { productId: 'lip', name: 'Bálsamo labial (lip-lav)', required: 4, available: 2 },
+    ]);
+  });
+
+  it('accepts lines that each fit their own variant', () => {
+    expect(
+      findShortages(
+        [
+          { productId: 'lip', quantity: 3, variantId: 'lip-coco' },
+          { productId: 'lip', quantity: 2, variantId: 'lip-lav' },
+        ],
+        [lip],
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('findShortages', () => {
@@ -175,6 +216,33 @@ describe('findShortages', () => {
       products,
     );
     expect(result).toEqual([{ productId: 'balm', name: 'Bálsamo', required: 6, available: 4 }]);
+  });
+});
+
+describe('cart stock validation', () => {
+  const products = [
+    product('balm', [variant('balm-coco', 'balm', 2), variant('balm-lav', 'balm', 1)], 'Bálsamo'),
+    product('cream', [variant('cream-1', 'cream', 1)], 'Crema'),
+  ];
+  const kitItems = [
+    { kitId: 'mini', productId: 'balm', quantity: 2 },
+    { kitId: 'mini', productId: 'cream', quantity: 1 },
+    { kitId: 'medio', productId: 'balm', quantity: 1 },
+  ];
+  const customLines = [{ productId: 'balm', quantity: 1, variantId: 'balm-lav' }];
+
+  it('allows a box only while predefined recipes plus the personalized box fit stock', () => {
+    expect(canAddKitBox('mini', { boxes: [], kitItems, customLines, products })).toBe(true);
+    expect(canAddKitBox('mini', { boxes: [{ kitId: 'mini' }], kitItems, customLines, products })).toBe(false);
+    expect(canAddKitBox('medio', { boxes: [{ kitId: 'mini' }], kitItems, customLines, products })).toBe(false);
+    expect(canAddKitBox('ghost', { boxes: [], kitItems, customLines, products })).toBe(false);
+  });
+
+  it('reports consolidated shortages across predefined and personalized lines', () => {
+    expect(cartShortages({ boxes: [{ kitId: 'mini' }, { kitId: 'mini' }], kitItems, customLines, products })).toEqual([
+      { productId: 'balm', name: 'Bálsamo', required: 5, available: 3 },
+      { productId: 'cream', name: 'Crema', required: 2, available: 1 },
+    ]);
   });
 });
 

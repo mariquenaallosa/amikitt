@@ -1,7 +1,7 @@
-import { productAvailable } from './availability';
+import { availableStock, productAvailable } from './availability';
 import type { CustomKitLine } from './pricing';
 import type { CustomerInput } from './orders';
-import type { Product } from './types';
+import type { KitTemplateItem, Product } from './types';
 
 /** Longest dedication the customer can write (after trimming). */
 export const DEDICATION_MAX = 160;
@@ -94,14 +94,23 @@ export function guardSubmit(input: { honeypot: string; lastAttemptAt: number | n
   return { allowed: true };
 }
 
-/** Merges duplicated products and drops invalid quantities, keeping first-seen order. */
+/**
+ * Merges duplicated lines and drops invalid quantities, keeping first-seen order. A line is a product
+ * plus the variant the customer chose, so 3 lavender and 2 aloe of one product stay two lines.
+ */
 export function aggregateLines(lines: CustomKitLine[]): CustomKitLine[] {
-  const totals = new Map<string, number>();
+  const merged = new Map<string, CustomKitLine>();
   for (const line of lines) {
     if (!Number.isInteger(line.quantity) || line.quantity <= 0) continue;
-    totals.set(line.productId, (totals.get(line.productId) ?? 0) + line.quantity);
+    const key = `${line.productId}\u0000${line.variantId ?? ''}`;
+    const current = merged.get(key);
+    merged.set(key, {
+      productId: line.productId,
+      quantity: (current?.quantity ?? 0) + line.quantity,
+      ...(line.variantId ? { variantId: line.variantId } : {}),
+    });
   }
-  return [...totals].map(([productId, quantity]) => ({ productId, quantity }));
+  return [...merged.values()];
 }
 
 export interface Shortage {
@@ -112,23 +121,68 @@ export interface Shortage {
 }
 
 /**
- * Products that the current catalog can no longer cover. Used both when the page
- * opens and again right before the order is saved, because stock moves meanwhile.
+ * What the current catalog can no longer cover. Used both when the page opens and again right before
+ * the order is saved, because stock moves meanwhile. A chosen variant is checked against its own stock;
+ * otherwise the product's total is.
  */
 export function findShortages(lines: CustomKitLine[], products: Product[]): Shortage[] {
   const byId = new Map(products.map((p) => [p.id, p]));
+  const perProduct = new Map<string, CustomKitLine[]>();
+  for (const line of aggregateLines(lines)) {
+    perProduct.set(line.productId, [...(perProduct.get(line.productId) ?? []), line]);
+  }
   const shortages: Shortage[] = [];
-  for (const { productId, quantity } of aggregateLines(lines)) {
+  for (const [productId, productLines] of perProduct) {
     const product = byId.get(productId);
-    const available = product && product.active ? productAvailable(product) : 0;
-    if (available < quantity) {
-      shortages.push({ productId, name: product?.name ?? 'Un producto', required: quantity, available });
+    const active = product !== undefined && product.active;
+    const name = product?.name ?? 'Un producto';
+    const short: Shortage[] = [];
+    for (const { quantity, variantId } of productLines) {
+      if (!variantId) continue;
+      const variant = active ? product.variants.find((candidate) => candidate.id === variantId) : undefined;
+      const available = variant ? availableStock(variant) : 0;
+      if (available < quantity) short.push({ productId, name: variant ? `${name} (${variant.label})` : name, required: quantity, available });
     }
+    if (short.length > 0) {
+      shortages.push(...short);
+      continue;
+    }
+    const required = productLines.reduce((sum, line) => sum + line.quantity, 0);
+    const available = active ? productAvailable(product) : 0;
+    if (available < required) shortages.push({ productId, name, required, available });
   }
   return shortages;
 }
 
 /** Customer-facing list of what is short, or '' when nothing is. */
+export interface CartStockInput {
+  boxes: { kitId: string }[];
+  kitItems: KitTemplateItem[];
+  customLines: CustomKitLine[];
+  products: Product[];
+}
+
+/** Consolidated product demand: every predefined box recipe plus the personalized box lines. */
+export function expandedCartLines(input: CartStockInput): CustomKitLine[] {
+  const expanded: CustomKitLine[] = [];
+  for (const box of input.boxes) {
+    for (const item of input.kitItems.filter((candidate) => candidate.kitId === box.kitId)) {
+      expanded.push({ productId: item.productId, quantity: item.quantity });
+    }
+  }
+  return aggregateLines([...expanded, ...input.customLines]);
+}
+
+export function cartShortages(input: CartStockInput): Shortage[] {
+  return findShortages(expandedCartLines(input), input.products);
+}
+
+/** True only if adding one more box of `kitId` still fits the consolidated stock. */
+export function canAddKitBox(kitId: string, input: CartStockInput): boolean {
+  if (!kitId || !input.kitItems.some((item) => item.kitId === kitId)) return false;
+  return cartShortages({ ...input, boxes: [...input.boxes, { kitId }] }).length === 0;
+}
+
 export function describeShortages(shortages: Shortage[]): string {
   return shortages
     .map((s) => (s.available === 0 ? `${s.name} (sin stock)` : `${s.name} (pedís ${s.required}, quedan ${s.available})`))
