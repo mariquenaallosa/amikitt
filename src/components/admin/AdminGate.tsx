@@ -225,10 +225,10 @@ export function AdminGate({ children }: { children: Children }) {
           </button>
         </form>
       </div>
+      <p className="ad-login-foot">AmiKit · Posadas, Misiones</p>
       <div className="ad-login-brand" aria-hidden="true">
-        <span className="ad-login-logo">AmiKit</span>
-        <p className="ad-login-brand-sub">Panel de administración</p>
-        <p className="ad-login-brand-note">Pedidos, stock y catálogo de AmiKit en un solo lugar.</p>
+        <img className="ad-login-bg" src="/img/kit-box-heart-window-citrus-masks.jpg" alt="" width="960" height="1280" />
+        <span className="ad-login-logo ad-login-brand-logo">AmiKit</span>
       </div>
     </div>
   );
