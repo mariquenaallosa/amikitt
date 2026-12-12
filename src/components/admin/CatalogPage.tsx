@@ -22,9 +22,13 @@ import { useAdminData } from './useAdminData';
 
 type Editing = { kind: 'product'; id?: string } | { kind: 'kit'; id?: string } | null;
 
+/** Accent-insensitive, case-insensitive search text ("limon" finds "Limón"). */
+const searchText = (value: string) => value.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
 function Content({ user }: { user: AdminSessionUser }) {
   const { repo, data, reload } = useAdminData();
   const [tab, setTab] = useState<'products' | 'kits'>('products');
+  const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -68,7 +72,16 @@ function Content({ user }: { user: AdminSessionUser }) {
   const switchTab = (next: 'products' | 'kits') => {
     setTab(next);
     setEditing(null);
+    setQuery('');
   };
+
+  const needle = searchText(query.trim());
+  const visibleProducts = needle
+    ? products.filter((p) => searchText(`${p.name} ${p.variants.map((v) => v.label).join(' ')}`).includes(needle))
+    : products;
+  const visibleKits = needle
+    ? kits.filter((k) => searchText(`${k.name} ${k.size}`).includes(needle))
+    : kits;
 
   return (
     <div className="ad-wrap">
@@ -88,15 +101,29 @@ function Content({ user }: { user: AdminSessionUser }) {
 
       <div className="cat-layout" data-editing={editing ? 'true' : 'false'}>
         <div className="cat-list">
-          <div className="ad-head">
+          <div className="cat-toolbar">
+            <div className="ad-field cat-search">
+              <label htmlFor="cat-query">Buscar {tab === 'products' ? 'productos' : 'kits'}</label>
+              <input
+                id="cat-query"
+                className="ad-input"
+                type="search"
+                value={query}
+                placeholder={tab === 'products' ? 'Nombre o variante…' : 'Nombre o tamaño…'}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </div>
             <button type="button" className="ad-btn" data-kind="primary" onClick={() => setEditing({ kind: tab === 'products' ? 'product' : 'kit' })}>
               {tab === 'products' ? 'Nuevo producto' : 'Nuevo kit'}
             </button>
           </div>
+          {needle && (tab === 'products' ? visibleProducts.length === 0 : visibleKits.length === 0) && (
+            <p className="ad-empty">Sin resultados para “{query.trim()}”.</p>
+          )}
 
           {tab === 'products' ? (
             <ul className="ad-list" aria-label="Productos">
-              {products.map((product) => (
+              {visibleProducts.map((product) => (
                 <li key={product.id} className="ad-card cat-row" data-selected={editing?.kind === 'product' && editing.id === product.id}>
                   <div>
                     <h3>
@@ -126,7 +153,7 @@ function Content({ user }: { user: AdminSessionUser }) {
             </ul>
           ) : (
             <ul className="ad-list" aria-label="Kits">
-              {sortKitsBySize(kits).map((kit) => {
+              {sortKitsBySize(visibleKits).map((kit) => {
                 const available = kitAvailability(kit, kitItems, products).available;
                 return (
                   <li key={kit.id} className="ad-card cat-row" data-selected={editing?.kind === 'kit' && editing.id === kit.id}>

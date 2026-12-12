@@ -4,6 +4,7 @@ import '@fontsource/montserrat/800.css';
 import '@fontsource/lato/400.css';
 import '@fontsource/lato/700.css';
 import '@fontsource/caveat/700.css';
+import caveatWordmarkUrl from '@fontsource/caveat/files/caveat-latin-700-normal.woff2?url';
 import '../styles/global.css';
 import BrandHeader from '../components/ui/BrandHeader.astro';
 import BrandFooter from '../components/ui/BrandFooter.astro';
@@ -32,6 +33,8 @@ const isPrivate = pathname.startsWith('/pedido') || pathname.startsWith('/admin'
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#1f3fbf" />
+    {/* The script wordmark is the most visible text on the page: preload its font so it never flashes in a fallback face (FOUT). */}
+    <link rel="preload" href={caveatWordmarkUrl} as="font" type="font/woff2" crossorigin />
     <meta name="description" content={description} />
     <link rel="canonical" href={canonicalUrl.href} />
     {isPrivate && <meta name="robots" content="noindex, nofollow" />}

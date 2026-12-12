@@ -51,8 +51,11 @@ body.admin {
 /* Header and navigation ---------------------------------------------------- */
 
 .ad-header {
-  border-bottom: 1px solid var(--n-200);
-  background: var(--n-0);
+  border-bottom: 1px solid rgb(244 246 253 / 0.18);
+  background: var(--blue);
+}
+.ad-header :focus-visible {
+  outline-color: var(--lime);
 }
 .ad-bar {
   display: flex;
@@ -65,18 +68,19 @@ body.admin {
   min-height: 3.5rem;
 }
 .ad-brand {
-  font-family: var(--font-heading);
-  font-weight: 800;
-  font-size: 1.125rem;
-  color: var(--blue);
+  font-family: var(--font-script);
+  font-weight: 700;
+  font-size: 1.75rem;
+  line-height: 1;
+  color: var(--lime);
   text-decoration: none;
 }
 .ad-brand span {
-  margin-left: var(--space-1);
+  margin-left: var(--space-2);
   font-family: var(--font-body);
   font-weight: 400;
   font-size: var(--text-sm);
-  color: var(--text-soft);
+  color: rgb(255 255 255 / 0.85);
 }
 .ad-nav ul {
   display: flex;
@@ -92,21 +96,25 @@ body.admin {
   gap: 2px;
   min-height: 3.5rem;
   border-radius: var(--radius-sm);
-  color: var(--text-soft);
+  color: var(--text-on-blue);
   font-size: var(--text-xs);
   font-weight: 700;
   text-decoration: none;
 }
 .ad-nav a[aria-current='page'] {
-  background: var(--n-100);
-  color: var(--blue);
+  background: rgb(255 255 255 / 0.14);
+  color: var(--lime);
 }
 .ad-nav a:hover {
-  color: var(--blue);
+  color: var(--lime);
 }
 
 /* Links that need a role stay hidden until AdminGate sets html[data-role]. */
 html:not([data-role='superadmin']) [data-requires='superadmin'] {
+  display: none;
+}
+/* No session, no nav: the login screen stands alone. */
+html[data-locked='true'] .ad-nav {
   display: none;
 }
 
@@ -116,8 +124,8 @@ html:not([data-role='superadmin']) [data-requires='superadmin'] {
     inset: auto 0 0 0;
     z-index: 20;
     padding: var(--space-1) var(--space-2) calc(var(--space-1) + env(safe-area-inset-bottom));
-    background: var(--n-0);
-    border-top: 1px solid var(--n-200);
+    background: var(--blue);
+    border-top: 1px solid rgb(255 255 255 / 0.18);
   }
   .ad-nav li {
     flex: 1;
@@ -154,6 +162,7 @@ html:not([data-role='superadmin']) [data-requires='superadmin'] {
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
+
 .ad-lead {
   color: var(--text-soft);
   margin-bottom: var(--space-4);
@@ -346,42 +355,64 @@ html:not([data-role='superadmin']) [data-requires='superadmin'] {
     align-items: start;
   }
 }
+/* Segmented pill track (Veccino Tabs "pill" structure, AmiKit skin): grey track,
+   white active pill with blue label, count badge turns lime when active. */
 .ad-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  padding: var(--space-1);
+  background: var(--n-100);
+  border-radius: var(--radius-lg);
 }
 .ad-chip {
+  flex: 1 1 auto;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--space-2);
   min-height: 2.75rem;
-  padding: var(--space-1) var(--space-4);
-  border: 1px solid var(--n-300);
-  border-radius: var(--radius-pill);
-  background: var(--n-0);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  background: transparent;
   color: var(--text);
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
 }
 .ad-chip:hover {
-  border-color: var(--blue);
+  background: rgb(255 255 255 / 0.55);
 }
 .ad-chip[aria-pressed='true'] {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: #fff;
+  background: var(--n-0);
+  color: var(--blue);
+  font-weight: 800;
+  box-shadow: var(--shadow-sm);
 }
 .ad-chip .num {
-  font-weight: 400;
-  opacity: 0.85;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--n-200);
+  color: var(--ink-deep);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1.7;
+}
+.ad-chip[aria-pressed='true'] .num {
+  background: var(--lime);
 }
 
 /* Badges --------------------------------------------------------------------- */
 
 .ad-badge {
   display: inline-block;
+  justify-self: start;
   padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   background: var(--n-100);
@@ -499,23 +530,25 @@ html:not([data-role='superadmin']) [data-requires='superadmin'] {
   grid-column: 1;
 }
 
-@media (min-width: 48rem) {
-  .order-open {
-    grid-template-columns: 11rem minmax(0, 1fr) 14rem 7rem;
-    align-items: center;
+/* Orders screen (Veccino-style): search on top, segmented status tabs below,
+   orders as a card grid. The card keeps its stacked layout at every width. */
+.orders-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.order-search {
+  max-width: 32rem;
+}
+@media (min-width: 64rem) {
+  .order-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .order-top {
-    display: contents;
-  }
-  .order-customer,
-  .order-meta,
-  .order-total {
-    grid-column: auto;
-    grid-row: auto;
-  }
-  .order-total {
-    text-align: right;
-    align-self: center;
+}
+@media (min-width: 80rem) {
+  .order-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -604,6 +637,29 @@ body:has(dialog[open]) {
 .sheet-section > h3 {
   padding-bottom: var(--space-1);
   border-bottom: 1px solid var(--n-200);
+}
+.sheet-actions {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: 1;
+  background: var(--n-0);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  box-shadow: var(--shadow-sm);
+}
+.sheet-actions > h3 {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.sheet-more {
+  display: grid;
+  gap: var(--space-3);
+}
+.sheet-more > summary {
+  font-weight: 700;
+  cursor: pointer;
+  padding-block: var(--space-2);
 }
 
 .ad-dl {
@@ -810,7 +866,31 @@ fieldset.assign-item {
   margin: 0 0 var(--space-5);
   padding: 0;
   list-style: none;
-  max-width: 40rem;
+}
+@media (min-width: 48rem) {
+  .home-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.home-link-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--blue);
+}
+@media (min-width: 64rem) {
+  .home-links[aria-label='Pendientes'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .home-links[aria-label='Pendientes'] .home-link {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 6.5rem;
+  }
+  .home-links[aria-label='Pendientes'] .count {
+    font-size: 1.375rem;
+    min-width: 2.75rem;
+  }
 }
 .home-link {
   display: flex;
@@ -918,9 +998,57 @@ fieldset.assign-item {
   border-radius: var(--radius-sm);
 }
 .cat-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  margin: var(--space-2) calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  background: var(--n-0);
+  border-top: 1px solid var(--n-200);
+}
+@media (max-width: 47.99rem) {
+  .cat-actions {
+    bottom: calc(4.25rem + env(safe-area-inset-bottom));
+  }
+}
+.cat-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.cat-search {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+}
+.ad-file {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.ad-file-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.ad-file-input:focus-visible + .ad-file-btn {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.ad-file-btn {
+  cursor: pointer;
+}
+.ad-file-name {
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
 }
 .cat-preview {
   padding: var(--space-3) var(--space-4);
@@ -944,6 +1072,366 @@ fieldset.assign-item {
   max-width: 24rem;
   margin: var(--space-7) auto;
   padding: var(--space-5) var(--gutter);
+}
+
+/* User menu: header avatar with dropdown (IPS-style) ------------------------------------------- */
+
+.ad-user-menu {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: var(--space-3);
+}
+.ad-user-head {
+  display: none;
+}
+@media (min-width: 48rem) {
+  .ad-user-head {
+    display: grid;
+    text-align: right;
+    line-height: 1.2;
+    color: #fff;
+  }
+  .ad-user-head strong {
+    font-size: var(--text-sm);
+  }
+  .ad-user-head span {
+    font-size: var(--text-xs);
+    color: rgb(255 255 255 / 0.8);
+  }
+}
+.ad-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  cursor: pointer;
+}
+.ad-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--lime);
+  color: var(--ink-deep);
+  font-weight: 800;
+  font-size: 1rem;
+}
+.ad-avatar-btn:hover .ad-avatar {
+  background: var(--lime-600);
+}
+.ad-user-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-2));
+  z-index: 40;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 13rem;
+  padding: var(--space-3);
+  background: var(--n-0);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.ad-user-panel-name {
+  margin: 0;
+  max-width: none;
+  font-weight: 700;
+}
+.ad-user-panel-role {
+  margin: 0;
+  max-width: none;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+}
+.ad-user-logout {
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+/* Login: split screen, form one side, brand panel the other (IPS-style, AmiKit branding) -------- */
+
+.ad-login {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--n-0);
+}
+.ad-login-strip {
+  display: flex;
+  align-items: center;
+  padding: var(--space-3) var(--gutter);
+  background: var(--blue);
+}
+.ad-login-logo {
+  font-family: var(--font-script);
+  color: var(--lime);
+  line-height: 1;
+}
+.ad-login-logo--strip {
+  font-size: 2rem;
+}
+.ad-login-formwrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6) var(--gutter);
+}
+.ad-login-form {
+  width: 100%;
+  max-width: 24rem;
+  margin: 0;
+  padding: 0;
+}
+@media (max-width: 47.99rem) {
+  .ad-login-formwrap {
+    align-items: flex-start;
+    padding-top: var(--space-8);
+  }
+}
+/* Browser autofill paints inputs pale blue; keep them on the panel's white. */
+.ad-input:-webkit-autofill {
+  -webkit-text-fill-color: var(--text);
+  box-shadow: inset 0 0 0 1000px var(--n-0);
+  transition: background-color 99999s ease-out;
+}
+.ad-login-brand {
+  display: none;
+}
+.admin p.ad-login-foot {
+  display: none;
+}
+@media (max-width: 47.99rem) {
+  .admin p.ad-login-foot {
+    display: block;
+    margin: 0;
+    max-width: none;
+    padding: var(--space-4);
+    text-align: center;
+    color: var(--text-soft);
+    font-size: var(--text-sm);
+  }
+}
+.admin p.ad-login-welcome {
+  margin: 0;
+  max-width: none;
+  color: var(--text-soft);
+}
+.ad-login-welcome strong {
+  color: var(--blue);
+}
+.ad-input-wrap {
+  position: relative;
+}
+.ad-input--icon {
+  padding-left: 2.75rem;
+}
+.ad-input--eye {
+  padding-right: 3rem;
+}
+.ad-input-icon {
+  position: absolute;
+  left: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--n-400);
+  pointer-events: none;
+}
+.ad-input-wrap:focus-within .ad-input-icon {
+  color: var(--blue);
+}
+.ad-eye-btn {
+  position: absolute;
+  right: var(--space-1);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.ad-eye-btn:hover {
+  color: var(--blue);
+}
+@media (min-width: 48rem) {
+  .ad-login {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ad-login-strip {
+    display: none;
+  }
+  .ad-login-brand {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: var(--space-2) var(--space-2) var(--space-2) 0;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: var(--blue);
+  }
+  .ad-login-bg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .ad-login-brand::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(160deg, rgb(31 63 191 / 0.85), rgb(31 63 191 / 0.62));
+  }
+  .ad-login-brand-logo {
+    position: relative;
+    z-index: 1;
+    font-size: 6.5rem;
+    text-shadow: 0 2px 18px rgb(31 63 191 / 0.45);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ad-login-form > * {
+    animation: ad-login-in 0.45s var(--ease-out) both;
+  }
+  .ad-login-form > :nth-child(2) {
+    animation-delay: 0.06s;
+  }
+  .ad-login-form > :nth-child(3) {
+    animation-delay: 0.12s;
+  }
+  .ad-login-form > :nth-child(4) {
+    animation-delay: 0.18s;
+  }
+  @keyframes ad-login-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+}
+
+/* Dashboard stats -------------------------------------------------------------------------------- */
+
+.dash-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+.dash-stat {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  background: var(--n-50);
+}
+.dash-stat-label {
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.dash-stat-value {
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--ink-deep);
+}
+
+/* Free-plan usage meters + alert (admin home) --------------------------------------------------- */
+
+.usage {
+  max-width: 40rem;
+  margin-top: var(--space-6);
+}
+.usage h2 {
+  margin-bottom: var(--space-3);
+}
+.usage-alert {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid #e5cf7a;
+  border-radius: var(--radius-md);
+  background: #fff8db;
+  color: #5c4a00;
+  font-weight: 700;
+}
+.usage-alert[data-level='crit'] {
+  border-color: var(--danger);
+  background: #fdecea;
+  color: var(--danger);
+}
+.usage-meters {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.usage-meter-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-1);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.usage-meter-label .num {
+  color: var(--text-soft);
+  font-weight: 400;
+  text-align: right;
+}
+.usage-bar {
+  display: block;
+  height: 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--n-100);
+  overflow: hidden;
+}
+.usage-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--blue);
+}
+.usage-bar-fill[data-level='warn'] {
+  background: #d9a400;
+}
+.usage-bar-fill[data-level='crit'] {
+  background: var(--danger);
+}
+.usage-note {
+  margin-top: var(--space-3);
 }
 
 .admin .num,

@@ -8,6 +8,7 @@ test('owner updates catalog and customer completes a pickup order', async ({ pag
     page.waitForResponse((response) => new URL(response.url()).pathname === '/api/auth/login' && response.status() === 200),
     page.getByRole('button', { name: 'Entrar' }).click(),
   ]);
+  await page.locator('.ad-avatar-btn').click();
   await expect(page.getByRole('button', { name: 'Salir' })).toBeVisible();
 
   await page.goto('/admin/catalogo');
