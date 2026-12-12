@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { apiFetch, apiSend } from '../../data/api';
-import { saveKitAction, saveProductAction } from '../../data/adminActions';
+import { saveKitAction, saveProductAction, setKitActiveAction, setProductActiveAction } from '../../data/adminActions';
 import {
   emptyKitForm,
   emptyProductForm,
@@ -77,7 +77,7 @@ function Content({ user }: { user: AdminSessionUser }) {
   };
 
   const toggleProduct = async (product: Product) => {
-    const result = await saveProductAction(repo, { ...productToForm(product), active: !product.active }, product.id, new Date().toISOString());
+    const result = await setProductActiveAction(product.id, !product.active);
     await reload();
     setNotice(
       result.ok
@@ -87,7 +87,7 @@ function Content({ user }: { user: AdminSessionUser }) {
   };
 
   const toggleKit = async (kit: KitTemplate) => {
-    const result = await saveKitAction(repo, { ...kitToForm(kit, kitItems), active: !kit.active }, kit.id);
+    const result = await setKitActiveAction(kit.id, !kit.active);
     await reload();
     setNotice(
       result.ok ? { kind: 'ok', text: `Kit ${kit.name} ${kit.active ? 'desactivado' : 'activado'}.` } : { kind: 'error', text: result.message },

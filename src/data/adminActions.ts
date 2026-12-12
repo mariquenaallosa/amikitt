@@ -102,6 +102,43 @@ export async function adjustStockAction(
 
 const INVALID_FORM = 'Revisá los campos marcados.';
 
+const CATALOG_ERRORS: Record<string, string> = {
+  kit_reference: 'Este producto forma parte de un kit activo: desactivá el kit primero o sacalo de su contenido.',
+  variant_conflict: 'Hay un conflicto con las variantes. Actualizá la lista y probá de nuevo.',
+  invalid_product: 'Revisá los campos marcados.',
+  invalid_kit: 'Revisá los campos marcados.',
+  not_found: 'Ya no existe. Actualizá la lista.',
+  history_exists: 'Tiene historial asociado y no se puede eliminar.',
+  unauthorized: 'Tu sesión venció. Volvé a ingresar.',
+};
+
+function catalogFailure(error: unknown): ActionResult {
+  if (error instanceof ApiError) {
+    return { ok: false, error: error.code, message: CATALOG_ERRORS[error.code] ?? 'No pudimos guardar los cambios. Probá de nuevo.' };
+  }
+  return { ok: false, error: 'network', message: 'No hay conexión con el servidor. Revisá internet y probá de nuevo.' };
+}
+
+/** `PATCH /api/admin/products/:id` — flips visibility only; the server guards kit references. */
+export async function setProductActiveAction(id: string, active: boolean): Promise<ActionResult> {
+  try {
+    await apiSend(`/api/admin/products/${encodeURIComponent(id)}`, 'PATCH', { active });
+    return ok(id);
+  } catch (error) {
+    return catalogFailure(error);
+  }
+}
+
+/** `PATCH /api/admin/kits/:id` — flips visibility only. */
+export async function setKitActiveAction(id: string, active: boolean): Promise<ActionResult> {
+  try {
+    await apiSend(`/api/admin/kits/${encodeURIComponent(id)}`, 'PATCH', { active });
+    return ok(id);
+  } catch (error) {
+    return catalogFailure(error);
+  }
+}
+
 export async function saveProductAction(
   repo: Repository,
   values: ProductFormValues,
@@ -118,8 +155,12 @@ export async function saveProductAction(
   }
   const taken = new Set(products.flatMap((p) => [p.id, ...p.variants.map((v) => v.id)]));
   const { product } = buildProduct(values, existing, taken);
-  // The product API records the initial `load` movement itself; posting it here would double the stock.
-  await repo.saveProduct(product);
+  try {
+    // The product API records the initial `load` movement itself; posting it here would double the stock.
+    await repo.saveProduct(product);
+  } catch (error) {
+    return catalogFailure(error);
+  }
   return ok(product.id);
 }
 
@@ -133,7 +174,11 @@ export async function saveKitAction(repo: Repository, values: KitFormValues, exi
     return { ok: false, error: 'not_found', message: 'Ese kit ya no existe. Actualizá la lista.' };
   }
   const { kit, items } = buildKit(values, existing, new Set(kits.map((k) => k.id)));
-  await repo.saveKit(kit);
-  await repo.saveKitItems(kit.id, items);
+  try {
+    await repo.saveKit(kit);
+    await repo.saveKitItems(kit.id, items);
+  } catch (error) {
+    return catalogFailure(error);
+  }
   return ok(kit.id);
 }

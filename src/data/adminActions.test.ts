@@ -7,7 +7,9 @@ import {
   reassignOrderAction,
   saveKitAction,
   saveProductAction,
+  setProductActiveAction,
 } from './adminActions';
+import { ApiError } from './api';
 import { LocalStorageRepository, type Seed, type StorageLike } from './repository';
 import { product, variant } from '../domain/fixtures';
 import type { Order } from '../domain';
@@ -201,5 +203,23 @@ describe('catalog actions', () => {
     const repo = await setup();
     const result = await saveKitAction(repo, { name: '', size: 'Mini', price: '0', active: true, season: '', description: '', items: [] }, undefined);
     expect(result.ok).toBe(false);
+  });
+
+  it('turns a kit_reference conflict on save into a Spanish message instead of throwing', async () => {
+    const repo = await setup();
+    vi.spyOn(repo, 'saveProduct').mockRejectedValue(new ApiError(409, 'kit_reference', 'kit_reference'));
+    const result = await saveProductAction(repo, { ...form, active: false }, 'balm', NOW);
+    expect(result).toMatchObject({ ok: false, error: 'kit_reference' });
+    if (!result.ok) expect(result.message).toContain('kit activo');
+  });
+
+  it('maps the active-toggle conflict to the same message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ error: 'kit_reference' }, 409)));
+    const blocked = await setProductActiveAction('balm', false);
+    expect(blocked).toMatchObject({ ok: false, error: 'kit_reference' });
+    if (!blocked.ok) expect(blocked.message).toContain('kit activo');
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ product: { id: 'cream' } })));
+    expect(await setProductActiveAction('cream', false)).toMatchObject({ ok: true, id: 'cream' });
   });
 });
