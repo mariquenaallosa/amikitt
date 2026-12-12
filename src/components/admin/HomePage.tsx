@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { LOW_STOCK_THRESHOLD } from '../../config';
 import { apiFetch } from '../../data/api';
-import { adminCounters, formatARS } from '../../domain';
+import { adminCounters, formatARS, sortOrders } from '../../domain';
 import { AdminGate } from './AdminGate';
+import { StatusBadge, formatDateTime } from './ui';
 import type { AdminSessionUser } from './AdminGate';
 import { useAdminData } from './useAdminData';
 
@@ -175,48 +176,92 @@ function Content({ user }: { user: AdminSessionUser }) {
           <span className="dash-stat-value num">{formatARS(todaysSales)}</span>
         </li>
       </ul>
-      <ul className="home-links" aria-label="Pendientes">
-        {rows.map((row) => (
-          <li key={row.href}>
-            <a className="home-link" href={row.href}>
-              <span className="home-link-icon" aria-hidden="true">{row.icon}</span>
-              <span>{row.label}</span>
-              <span className="count num" data-alert={row.count > 0}>
-                {row.count}
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
-      <ul className="home-links" aria-label="Secciones">
-        <li>
-          <a className="home-link" href="/admin/pedidos">
-            <span>Todos los pedidos</span>
-          </a>
-        </li>
-        <li>
-          <a className="home-link" href="/admin/stock">
-            <span>Stock por variante</span>
-          </a>
-        </li>
-        <li>
-          <a className="home-link" href="/admin/stock?vista=historial">
-            <span>Historial de movimientos de stock</span>
-          </a>
-        </li>
-        <li>
-          <a className="home-link" href="/admin/catalogo">
-            <span>Catálogo: productos y kits</span>
-          </a>
-        </li>
-        {user.role === 'superadmin' && (
-          <li>
-            <a className="home-link" href="/admin/usuarios">
-              <span>Usuarios del panel</span>
-            </a>
-          </li>
+      <section className="dash-pending" aria-labelledby="dash-pending-title">
+        <h2 id="dash-pending-title">Tareas pendientes</h2>
+        <ul className="home-links dash-pending-links" aria-label="Pendientes">
+          {rows.map((row) => (
+            <li key={row.href}>
+              <a className="home-link" href={row.href}>
+                <span className="home-link-icon" aria-hidden="true">{row.icon}</span>
+                <span>{row.label}</span>
+                <span className="count num" data-alert={row.count > 0}>
+                  {row.count}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="dash-recents" aria-labelledby="recents-title">
+        <div className="dash-section-head">
+          <h2 id="recents-title">Pedidos recientes</h2>
+          <a href="/admin/pedidos">Ver todos los pedidos →</a>
+        </div>
+        {data.orders.length === 0 ? (
+          <div className="ad-empty">
+            <strong>Todavía no hay pedidos.</strong>
+            Cuando alguien pida desde el sitio, el pedido aparece acá como Pendiente.
+          </div>
+        ) : (
+          <div className="dash-table-wrap">
+            <table className="dash-table">
+              <thead>
+                <tr>
+                  <th>Código</th>
+                  <th>Cliente</th>
+                  <th>Estado</th>
+                  <th>Entrega</th>
+                  <th>Total</th>
+                  <th>Fecha</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortOrders(data.orders).slice(0, 5).map((order) => (
+                  <tr key={order.id}>
+                    <td>
+                      <a className="dash-code num" href="/admin/pedidos">{order.code}</a>
+                    </td>
+                    <td>{order.customerName}</td>
+                    <td><StatusBadge status={order.status} /></td>
+                    <td>{order.fulfillment === 'delivery' ? 'Envío' : 'Retiro'}</td>
+                    <td className="num">{formatARS(order.total)}</td>
+                    <td className="num">{formatDateTime(order.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </ul>
+      </section>
+
+      <section className="dash-catalog" aria-labelledby="dash-cat-title">
+        <div className="dash-section-head">
+          <h2 id="dash-cat-title">Catálogo y stock</h2>
+        </div>
+        <div className="catalog-summary">
+          <a className="dash-stat" href="/admin/catalogo">
+            <span className="dash-stat-label">Productos</span>
+            <span className="dash-stat-value num">{data.products.length}</span>
+            <span className="dash-stat-link">Ver productos →</span>
+          </a>
+          <a className="dash-stat" href="/admin/catalogo?tab=kits">
+            <span className="dash-stat-label">Kits</span>
+            <span className="dash-stat-value num">{data.kits.length}</span>
+            <span className="dash-stat-link">Ver kits →</span>
+          </a>
+          <a className="dash-stat" href="/admin/stock">
+            <span className="dash-stat-label">Stock por variante</span>
+            <span className="dash-stat-value num">{data.products.reduce((sum, p) => sum + p.variants.length, 0)}</span>
+            <span className="dash-stat-link">Ver stock →</span>
+          </a>
+          <a className="dash-stat" href="/admin/stock?vista=historial">
+            <span className="dash-stat-label">Movimientos</span>
+            <span className="dash-stat-value num">{data.movements.length}</span>
+            <span className="dash-stat-link">Ver historial →</span>
+          </a>
+        </div>
+      </section>
       <UsagePanel />
     </div>
   );

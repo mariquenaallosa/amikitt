@@ -14,11 +14,11 @@ import type { Product, StockAdjustment, Variant } from '../../domain';
 import { AdminGate } from './AdminGate';
 import { MinusIcon, PlusIcon } from '../builder/icons';
 import { Modal } from './Modal';
-import { Live, formatDateTime, signed } from './ui';
+import { Live, Pagination, formatDateTime, signed } from './ui';
 import type { Notice } from './ui';
 import { useAdminData } from './useAdminData';
 
-const HISTORY_LIMIT = 100;
+const PAGE_SIZE = 20;
 
 /** The server stores a positive change as a `load` only when the note starts with "Ingreso". */
 const REASONS = [{ value: 'Ingreso de mercadería' }, { value: 'Recuento o corrección' }, { value: 'Rotura o pérdida' }, { value: 'Otro motivo' }];
@@ -33,6 +33,7 @@ function Content() {
   const [query, setQuery] = useState('');
   const [onlyLow, setOnlyLow] = useState(false);
   const [view, setView] = useState<'variants' | 'history'>('variants');
+  const [page, setPage] = useState(1);
   const [notice, setNotice] = useState<Notice>(null);
   const [target, setTarget] = useState<Target | null>(null);
 
@@ -54,6 +55,15 @@ function Content() {
     () => movementRows(data?.movements ?? [], products, data?.orders ?? []),
     [data, products],
   );
+
+  useEffect(() => setPage(1), [query, onlyLow, view]);
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedProducts = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const historyTotalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const safeHistoryPage = Math.min(page, historyTotalPages);
+  const pagedRows = rows.slice((safeHistoryPage - 1) * PAGE_SIZE, safeHistoryPage * PAGE_SIZE);
 
   if (!data) return <p className="ad-wrap ad-loading">Cargando…</p>;
 
@@ -122,8 +132,9 @@ function Content() {
             {onlyLow ? 'Nada está por debajo del umbral de stock bajo.' : 'Probá con otra búsqueda.'}
           </div>
         ) : (
+          <>
           <ul className="ad-list">
-            {visible.map((product) => (
+            {pagedProducts.map((product) => (
               <li key={product.id} className="ad-card stock-product">
                 <header>
                   <h2>{product.name}</h2>
@@ -192,6 +203,8 @@ function Content() {
               </li>
             ))}
           </ul>
+          <Pagination page={safePage} totalPages={totalPages} total={visible.length} onPage={setPage} />
+          </>
         )
       ) : rows.length === 0 ? (
         <div className="ad-empty">
@@ -201,7 +214,7 @@ function Content() {
       ) : (
         <>
           <ul className="ad-list" aria-label="Historial de movimientos de stock">
-            {rows.slice(0, HISTORY_LIMIT).map((row) => (
+            {pagedRows.map((row) => (
               <li key={row.id} className="ad-card history-row">
                 <span className="meta" title={formatDateTime(row.timestamp)}>
                   {relativeTime(row.timestamp, now)}
@@ -218,7 +231,7 @@ function Content() {
               </li>
             ))}
           </ul>
-          {rows.length > HISTORY_LIMIT && <p className="ad-hint">Se muestran los últimos {HISTORY_LIMIT} movimientos.</p>}
+          <Pagination page={safeHistoryPage} totalPages={historyTotalPages} total={rows.length} onPage={setPage} />
         </>
       )}
 
@@ -251,7 +264,7 @@ interface AdjustProps {
 
 function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
   const { product, variant } = target;
-  const [mode, setMode] = useState<'delta' | 'set'>('delta');
+  const [op, setOp] = useState<'in' | 'out' | 'set'>('in');
   const [amount, setAmount] = useState('');
   const [reasonIndex, setReasonIndex] = useState(0);
   const [detail, setDetail] = useState('');
@@ -260,19 +273,32 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
   const amountRef = useRef<HTMLInputElement>(null);
   const operation = useRef<{ payload: string; id: string } | null>(null);
 
+  const available = availableStock(variant);
+  const parsed = parseWhole(amount.trim());
+  const quantity = Number.isNaN(parsed) || parsed < 0 ? null : parsed;
+  const previewPhysical = quantity === null ? null : op === 'in' ? variant.stock + quantity : op === 'out' ? variant.stock - quantity : quantity;
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const trimmed = amount.trim();
-    const negative = mode === 'delta' && trimmed.startsWith('-');
-    const parsed = parseWhole(negative ? trimmed.slice(1) : trimmed);
-    if (Number.isNaN(parsed)) {
-      setError('Ingresá un número entero.');
+    if (quantity === null) {
+      setError('Ingresá un número entero mayor o igual a 0.');
+      amountRef.current?.focus();
+      return;
+    }
+    if (op === 'out' && quantity > available) {
+      setError(`No podés descontar más que lo disponible (${available}).`);
+      amountRef.current?.focus();
+      return;
+    }
+    if (op === 'set' && quantity < variant.reserved) {
+      setError(`La cantidad física no puede ser menor que lo reservado (${variant.reserved}).`);
       amountRef.current?.focus();
       return;
     }
     const reason = REASONS[reasonIndex]!;
     const note = detail.trim() ? `${reason.value}: ${detail.trim()}` : reason.value;
-    const adjustment: StockAdjustment = mode === 'set' ? { mode: 'set', value: parsed } : { mode: 'delta', amount: negative ? -parsed : parsed };
+    const adjustment: StockAdjustment =
+      op === 'set' ? { mode: 'set', value: quantity } : { mode: 'delta', amount: op === 'in' ? quantity : -quantity };
     const payload = JSON.stringify([adjustment, note]);
     if (operation.current?.payload !== payload) operation.current = { payload, id: crypto.randomUUID() };
     setBusy(true);
@@ -295,21 +321,27 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
       <fieldset className="ad-field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="ad-legend">Tipo de cambio</legend>
         <label className="ad-check">
-          <input type="radio" name="adjust-mode" checked={mode === 'delta'} onChange={() => setMode('delta')} />
-          Sumar o restar
+          <input type="radio" name="adjust-op" checked={op === 'in'} onChange={() => setOp('in')} />
+          Ingresar unidades
         </label>
         <label className="ad-check">
-          <input type="radio" name="adjust-mode" checked={mode === 'set'} onChange={() => setMode('set')} />
-          Fijar cantidad exacta
+          <input type="radio" name="adjust-op" checked={op === 'out'} onChange={() => setOp('out')} />
+          Descontar unidades
+        </label>
+        <label className="ad-check">
+          <input type="radio" name="adjust-op" checked={op === 'set'} onChange={() => setOp('set')} />
+          Corregir cantidad física
         </label>
       </fieldset>
       <div className="ad-field">
-        <label htmlFor="adjust-amount">{mode === 'delta' ? 'Cantidad (usá - para restar)' : 'Stock físico nuevo'}</label>
+        <label htmlFor="adjust-amount">
+          {op === 'in' ? 'Unidades a ingresar' : op === 'out' ? 'Unidades a descontar' : 'Cantidad física nueva'}
+        </label>
         <input
           id="adjust-amount"
           ref={amountRef}
           className="ad-input num"
-          inputMode={mode === 'delta' ? 'text' : 'numeric'}
+          inputMode="numeric"
           autoComplete="off"
           autoFocus
           value={amount}
@@ -317,6 +349,11 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
           aria-describedby="adjust-error"
           onChange={(e) => setAmount(e.target.value)}
         />
+        {previewPhysical !== null && !error && (
+          <p className="ad-hint" role="status">
+            Resultado: {previewPhysical} físicas · {variant.reserved} reservadas · {previewPhysical - variant.reserved} disponibles.
+          </p>
+        )}
       </div>
       <div className="ad-field">
         <label htmlFor="adjust-reason">Motivo</label>

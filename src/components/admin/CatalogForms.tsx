@@ -169,6 +169,18 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
     if (Object.keys(errors).length > 0) summaryRef.current?.focus();
   }, [errors]);
 
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  const guardedCancel = () => {
+    if (dirty && !window.confirm('Tenés cambios sin guardar. ¿Salir sin guardar?')) return;
+    onCancel();
+  };
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
   const set = <K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) => setValues((v) => ({ ...v, [key]: value }));
   const setVariant = (index: number, patch: Partial<VariantFormValues>) =>
     setValues((v) => ({ ...v, variants: v.variants.map((x, i) => (i === index ? { ...x, ...patch } : x)) }));
@@ -184,11 +196,16 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
 
   return (
     <form className="ad-card cat-form" onSubmit={submit} onChange={clearOnEdit(setErrors)} noValidate aria-labelledby="product-form-title">
+      <button type="button" className="ad-btn ad-back-btn" onClick={guardedCancel}>
+        ← Volver al catálogo
+      </button>
       <h2 id="product-form-title" tabIndex={-1} ref={titleRef}>
         {existing ? `Editar ${existing.name}` : 'Nuevo producto'}
       </h2>
       <ErrorSummary errors={errors} summaryRef={summaryRef} />
 
+      <section className="form-section">
+        <h3>Información general</h3>
       <div className="ad-field">
         <label htmlFor="f-name">Nombre</label>
         <input className="ad-input" {...fieldProps(errors, 'name')} value={values.name} autoComplete="off" onChange={(e) => set('name', e.target.value)} />
@@ -205,16 +222,15 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
           <textarea className="ad-textarea" id="f-description" value={values.description} onChange={(e) => set('description', e.target.value)} />
         </div>
       </div>
+      </section>
 
+      <section className="form-section">
+        <h3>Imagen</h3>
       <ImageField id="f-photo" label="Foto del producto" kind="products" value={values.photo} onChange={(url) => set('photo', url)} error={errors.photo} alt="Vista previa de la foto del producto" />
+      </section>
 
-      <label className="ad-check">
-        <input type="checkbox" checked={values.active} onChange={(e) => set('active', e.target.checked)} />
-        Activo (visible en el sitio)
-      </label>
-
-      <fieldset aria-describedby={errors.variants ? 'f-variants-error' : undefined}>
-        <legend>Variantes</legend>
+      <section className="form-section" aria-describedby={errors.variants ? 'f-variants-error' : undefined}>
+        <h3>Variantes</h3>
         {errors.variants && (
           <p id="f-variants-error" className="ad-error">
             {errors.variants}
@@ -266,13 +282,21 @@ export function ProductForm({ initial, existing, onSave, onCancel }: ProductForm
             <PlusIcon /> Agregar variante
           </button>
         </div>
-      </fieldset>
+      </section>
+
+      <section className="form-section">
+        <h3>Visibilidad</h3>
+        <label className="ad-check">
+          <input type="checkbox" checked={values.active} onChange={(e) => set('active', e.target.checked)} />
+          Activo (visible en el sitio)
+        </label>
+      </section>
 
       <div className="cat-actions">
         <button type="submit" className="ad-btn" data-kind="primary" disabled={busy} aria-busy={busy || undefined}>
           {existing ? 'Guardar cambios' : 'Crear producto'}
         </button>
-        <button type="button" className="ad-btn" onClick={onCancel}>
+        <button type="button" className="ad-btn" onClick={guardedCancel}>
           Cancelar
         </button>
       </div>
@@ -300,6 +324,18 @@ export function KitForm({ initial, existingName, products, onSave, onCancel }: K
     if (Object.keys(errors).length > 0) summaryRef.current?.focus();
   }, [errors]);
 
+  const dirty = JSON.stringify(values) !== JSON.stringify(initial);
+  const guardedCancel = () => {
+    if (dirty && !window.confirm('Tenés cambios sin guardar. ¿Salir sin guardar?')) return;
+    onCancel();
+  };
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
   const set = <K extends keyof KitFormValues>(key: K, value: KitFormValues[K]) => setValues((v) => ({ ...v, [key]: value }));
   const setItem = (index: number, patch: Partial<KitItemFormValues>) =>
     setValues((v) => ({ ...v, items: v.items.map((x, i) => (i === index ? { ...x, ...patch } : x)) }));
@@ -326,11 +362,16 @@ export function KitForm({ initial, existingName, products, onSave, onCancel }: K
 
   return (
     <form className="ad-card cat-form" onSubmit={submit} onChange={clearOnEdit(setErrors)} noValidate aria-labelledby="kit-form-title">
+      <button type="button" className="ad-btn ad-back-btn" onClick={guardedCancel}>
+        ← Volver al catálogo
+      </button>
       <h2 id="kit-form-title" tabIndex={-1} ref={titleRef}>
         {existingName ? `Editar kit ${existingName}` : 'Nuevo kit'}
       </h2>
       <ErrorSummary errors={errors} summaryRef={summaryRef} />
 
+      <section className="form-section">
+        <h3>Información general</h3>
       <div className="ad-form-row" data-cols="2">
         <div className="ad-field">
           <label htmlFor="f-name">Nombre</label>
@@ -354,7 +395,7 @@ export function KitForm({ initial, existingName, products, onSave, onCancel }: K
           <label htmlFor="f-price">Precio del kit ($)</label>
           <input className="ad-input num" {...fieldProps(errors, 'price')} inputMode="numeric" value={values.price} autoComplete="off" onChange={(e) => set('price', e.target.value)} />
           <FieldError errors={errors} k="price" />
-          {suggested > 0 && <p className="ad-hint">Los productos de la receta suman {formatARS(suggested)} a precio de hoy.</p>}
+          {suggested > 0 && <p className="ad-hint">Los productos del contenido suman {formatARS(suggested)} a precio de hoy.</p>}
         </div>
         <div className="ad-field">
           <label htmlFor="f-season">Temporada (opcional)</label>
@@ -365,14 +406,15 @@ export function KitForm({ initial, existingName, products, onSave, onCancel }: K
         <label htmlFor="f-description">Descripción (opcional)</label>
         <textarea className="ad-textarea" id="f-description" value={values.description} onChange={(e) => set('description', e.target.value)} />
       </div>
-      <ImageField id="f-photo" label="Foto del kit" kind="kits" value={values.photo ?? ''} onChange={(url) => set('photo', url)} error={errors.photo} alt="Vista previa de la foto del kit" />
-      <label className="ad-check">
-        <input type="checkbox" checked={values.active} onChange={(e) => set('active', e.target.checked)} />
-        Activo (visible en el sitio)
-      </label>
+      </section>
 
-      <fieldset aria-describedby={errors.items ? 'f-items-error' : undefined}>
-        <legend>Receta</legend>
+      <section className="form-section">
+        <h3>Imagen</h3>
+      <ImageField id="f-photo" label="Foto del kit" kind="kits" value={values.photo ?? ''} onChange={(url) => set('photo', url)} error={errors.photo} alt="Vista previa de la foto del kit" />
+      </section>
+
+      <section className="form-section" aria-describedby={errors.items ? 'f-items-error' : undefined}>
+        <h3>Contenido del kit</h3>
         {errors.items && (
           <p id="f-items-error" className="ad-error">
             {errors.items}
@@ -411,22 +453,29 @@ export function KitForm({ initial, existingName, products, onSave, onCancel }: K
             <PlusIcon /> Agregar producto
           </button>
         </div>
-      </fieldset>
-
       <div className="cat-preview" role="status" aria-live="polite">
         <strong>Disponibilidad hoy: </strong>
         {previewItems.length === 0
           ? 'Agregá productos para verla.'
           : preview.available
-            ? 'Disponible, hay stock para toda la receta.'
+            ? 'Disponible, hay stock para todo el contenido.'
             : `Sin stock. ${preview.shortages.map((s) => `${nameOf(s.productId)}: hacen falta ${s.required} y hay ${s.available}`).join('; ')}.`}
       </div>
+      </section>
+
+      <section className="form-section">
+        <h3>Visibilidad</h3>
+        <label className="ad-check">
+          <input type="checkbox" checked={values.active} onChange={(e) => set('active', e.target.checked)} />
+          Activo (visible en el sitio)
+        </label>
+      </section>
 
       <div className="cat-actions">
         <button type="submit" className="ad-btn" data-kind="primary" disabled={busy} aria-busy={busy || undefined}>
           {existingName ? 'Guardar cambios' : 'Crear kit'}
         </button>
-        <button type="button" className="ad-btn" onClick={onCancel}>
+        <button type="button" className="ad-btn" onClick={guardedCancel}>
           Cancelar
         </button>
       </div>

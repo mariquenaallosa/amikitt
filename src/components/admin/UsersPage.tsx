@@ -19,7 +19,9 @@ import { validatePassword } from '../../domain/passwordPolicy';
 import { AdminGate } from './AdminGate';
 import type { AdminSessionUser } from './AdminGate';
 import { ConfirmDialog, Modal } from './Modal';
-import { Live, formatDateTime } from './ui';
+import { Live, Pagination, formatDateTime } from './ui';
+
+const PAGE_SIZE = 20;
 import type { Notice } from './ui';
 
 type Confirm = { kind: 'deactivate' | 'reactivate' | 'promote'; user: AdminUserRow };
@@ -230,6 +232,7 @@ function Content({ me }: { me: AdminSessionUser }) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [confirmError, setConfirmError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
 
   const reload = useCallback(async () => {
     try {
@@ -245,6 +248,9 @@ function Content({ me }: { me: AdminSessionUser }) {
   }, [reload]);
 
   const sorted = useMemo(() => sortUsers(users ?? []), [users]);
+  const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedUsers = sorted.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const runConfirm = async () => {
     if (!confirm) return;
@@ -306,8 +312,9 @@ function Content({ me }: { me: AdminSessionUser }) {
           Creá el primero con el botón &ldquo;Nuevo usuario&rdquo;.
         </div>
       ) : (
+        <>
         <ul className="ad-list" aria-label="Usuarios del panel">
-          {sorted.map((user) => (
+          {pagedUsers.map((user) => (
             <li key={user.id} className="ad-card ad-user" data-active={user.active}>
               <div className="ad-user-info">
                 <div className="ad-user-main">
@@ -347,6 +354,8 @@ function Content({ me }: { me: AdminSessionUser }) {
             </li>
           ))}
         </ul>
+        <Pagination page={safePage} totalPages={totalPages} total={sorted.length} onPage={setPage} />
+        </>
       )}
 
       <Modal open={creating} onClose={() => setCreating(false)} labelledBy="new-user-title">
