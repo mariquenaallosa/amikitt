@@ -30,6 +30,35 @@ export function Live({ notice }: { notice: Notice }) {
   );
 }
 
+/** Client-side list pagination: Anterior/Siguiente + position, hidden when a single page is not needed beyond a count note. */
+export function Pagination({
+  page,
+  totalPages,
+  total,
+  onPage,
+}: {
+  page: number;
+  totalPages: number;
+  total: number;
+  onPage: (page: number) => void;
+}) {
+  if (total === 0) return null;
+  if (totalPages <= 1) return <p className="ad-hint">Mostrando {total} elementos.</p>;
+  return (
+    <nav className="ad-pagination" aria-label="Paginación">
+      <button type="button" className="ad-btn" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+        ← Anterior
+      </button>
+      <span>
+        Página {page} de {totalPages} · {total} elementos
+      </span>
+      <button type="button" className="ad-btn" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
+        Siguiente →
+      </button>
+    </nav>
+  );
+}
+
 export function signed(n: number): string {
   return n > 0 ? `+${n}` : n < 0 ? `−${Math.abs(n)}` : '0';
 }

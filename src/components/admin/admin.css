@@ -480,8 +480,12 @@ html[data-locked='true'] .ad-nav {
 
 .order-open {
   display: grid;
-  gap: var(--space-1) var(--space-3);
   grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'code badges'
+    'customer total'
+    'meta total';
+  gap: var(--space-1) var(--space-3);
   width: 100%;
   min-height: 2.75rem;
   padding: var(--space-3) var(--space-4);
@@ -496,42 +500,45 @@ html[data-locked='true'] .ad-nav {
 .order-open:hover {
   background: var(--n-50);
 }
-.order-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  grid-column: 1 / -1;
-}
 .order-code {
+  grid-area: code;
   font-family: var(--font-heading);
   font-weight: 800;
   color: var(--blue);
 }
+.order-badges {
+  grid-area: badges;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+}
 .order-customer {
+  grid-area: customer;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 .order-meta {
+  grid-area: meta;
   color: var(--text-soft);
   font-size: var(--text-xs);
 }
 .order-total {
-  grid-column: 2;
-  grid-row: 2 / span 2;
+  grid-area: total;
   align-self: center;
+  text-align: right;
   font-weight: 700;
   font-size: 1.0625rem;
 }
-.order-customer {
-  grid-column: 1;
-}
-.order-meta {
-  grid-column: 1;
+.order-date,
+.order-delivery,
+.order-go {
+  display: none;
 }
 
-/* Orders screen (Veccino-style): search on top, segmented status tabs below,
-   orders as a card grid. The card keeps its stacked layout at every width. */
+/* Orders screen: search on top, segmented status tabs below; on desktop each
+   order is a table row, on mobile a compact stacked card. */
 .orders-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -541,14 +548,58 @@ html[data-locked='true'] .ad-nav {
 .order-search {
   max-width: 32rem;
 }
-@media (min-width: 64rem) {
-  .order-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.order-cols {
+  display: none;
 }
-@media (min-width: 80rem) {
-  .order-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (min-width: 64rem) {
+  .order-open {
+    grid-template-areas: none;
+    grid-template-columns: 8rem 12rem minmax(0, 1fr) 8rem 8rem 7.5rem 1.5rem;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+  .order-code,
+  .order-badges,
+  .order-customer,
+  .order-date,
+  .order-delivery,
+  .order-total,
+  .order-go {
+    grid-area: auto;
+  }
+  .order-badges {
+    justify-content: flex-start;
+  }
+  .order-date {
+    display: block;
+    color: var(--text-soft);
+    font-size: var(--text-sm);
+  }
+  .order-delivery {
+    display: block;
+  }
+  .order-meta {
+    display: none;
+  }
+  .order-go {
+    display: block;
+    color: var(--text-soft);
+    font-size: 1.25rem;
+    text-align: right;
+  }
+  .order-cols {
+    display: grid;
+    grid-template-columns: 8rem 12rem minmax(0, 1fr) 8rem 8rem 7.5rem 1.5rem;
+    gap: var(--space-2) var(--space-3);
+    padding: 0 var(--space-4) var(--space-2);
+    color: var(--text-soft);
+    font-size: var(--text-xs);
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .order-cols-total {
+    text-align: right;
   }
 }
 
@@ -1557,6 +1608,16 @@ a.dash-stat:hover {
 }
 .usage-note {
   margin-top: var(--space-3);
+}
+.ad-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  color: var(--text-soft);
+  font-size: var(--text-sm);
 }
 
 .admin .num,

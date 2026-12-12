@@ -16,7 +16,9 @@ import type { KitTemplate, Product } from '../../domain';
 import { AdminGate, type AdminSessionUser } from './AdminGate';
 import { KitForm, ProductForm } from './CatalogForms';
 import { ConfirmDialog } from './Modal';
-import { Live } from './ui';
+import { Live, Pagination } from './ui';
+
+const PAGE_SIZE = 20;
 import type { Notice } from './ui';
 import { useAdminData } from './useAdminData';
 
@@ -31,6 +33,7 @@ function Content({ user }: { user: AdminSessionUser }) {
     typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'kits' ? 'kits' : 'products',
   );
   const [query, setQuery] = useState('');
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Editing>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -75,6 +78,7 @@ function Content({ user }: { user: AdminSessionUser }) {
     setTab(next);
     setEditing(null);
     setQuery('');
+    setPage(1);
   };
 
   const needle = searchText(query.trim());
@@ -84,6 +88,11 @@ function Content({ user }: { user: AdminSessionUser }) {
   const visibleKits = needle
     ? kits.filter((k) => searchText(`${k.name} ${k.size}`).includes(needle))
     : kits;
+  const activeList = tab === 'products' ? visibleProducts : visibleKits;
+  const totalPages = Math.max(1, Math.ceil(activeList.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedProducts = visibleProducts.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pagedKits = sortKitsBySize(visibleKits).slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   return (
     <div className="ad-wrap">
@@ -112,7 +121,10 @@ function Content({ user }: { user: AdminSessionUser }) {
                 type="search"
                 value={query}
                 placeholder={tab === 'products' ? 'Nombre o variante…' : 'Nombre o tamaño…'}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                }}
               />
             </div>
             <button type="button" className="ad-btn" data-kind="primary" onClick={() => setEditing({ kind: tab === 'products' ? 'product' : 'kit' })}>
@@ -125,7 +137,7 @@ function Content({ user }: { user: AdminSessionUser }) {
 
           {tab === 'products' ? (
             <ul className="ad-list" aria-label="Productos">
-              {visibleProducts.map((product) => (
+              {pagedProducts.map((product) => (
                 <li key={product.id} className="ad-card cat-row" data-selected={editing?.kind === 'product' && editing.id === product.id}>
                   <div>
                     <h3>
@@ -158,7 +170,7 @@ function Content({ user }: { user: AdminSessionUser }) {
             </ul>
           ) : (
             <ul className="ad-list" aria-label="Kits">
-              {sortKitsBySize(visibleKits).map((kit) => {
+              {pagedKits.map((kit) => {
                 const available = kitAvailability(kit, kitItems, products).available;
                 return (
                   <li key={kit.id} className="ad-card cat-row" data-selected={editing?.kind === 'kit' && editing.id === kit.id}>
@@ -187,6 +199,7 @@ function Content({ user }: { user: AdminSessionUser }) {
               })}
             </ul>
           )}
+          <Pagination page={safePage} totalPages={totalPages} total={activeList.length} onPage={setPage} />
         </div>
 
         {editing?.kind === 'product' && (
