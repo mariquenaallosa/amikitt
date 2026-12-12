@@ -23,10 +23,16 @@ export function AdminGate({ children }: { children: Children }) {
       .catch(() => setState('locked'));
   }, []);
 
-  // Lets the server-rendered nav show superadmin-only links (see `[data-requires]` in admin.css).
+  // Lets the server-rendered nav show superadmin-only links (see `[data-requires]` in admin.css),
+  // and hides the whole nav until there is a session.
   useEffect(() => {
-    if (user) document.documentElement.dataset.role = user.role;
-    else delete document.documentElement.dataset.role;
+    if (user) {
+      document.documentElement.dataset.role = user.role;
+      delete document.documentElement.dataset.locked;
+    } else {
+      delete document.documentElement.dataset.role;
+      document.documentElement.dataset.locked = 'true';
+    }
   }, [user]);
 
   const submit = async (event: FormEvent) => {
@@ -57,8 +63,11 @@ export function AdminGate({ children }: { children: Children }) {
   if (state === 'open' && user) {
     return (
       <>
-        <div className="ad-wrap">
-          <p className="meta">Sesión: {user.username} · {roleLabel(user.role)} <button type="button" className="ad-btn" onClick={() => void logout()}>Salir</button></p>
+        <div className="ad-wrap ad-session-wrap">
+          <p className="ad-session">
+            <span>Sesión: <strong>{user.username}</strong> · {roleLabel(user.role)}</span>
+            <button type="button" className="ad-btn" onClick={() => void logout()}>Salir</button>
+          </p>
         </div>
         {typeof children === 'function' ? children(user) : children}
       </>

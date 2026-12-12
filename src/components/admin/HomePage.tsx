@@ -19,7 +19,7 @@ function Content({ user }: { user: AdminSessionUser }) {
     <div className="ad-wrap">
       <h1>Administración</h1>
       <p className="ad-lead">
-        Panel de demostración. Los datos viven en este navegador: los pedidos que hagas en el sitio aparecen acá solos.
+        Los pedidos nuevos aparecen acá solos apenas llegan, y el stock se actualiza con cada venta y cada ajuste.
       </p>
       <ul className="home-links" aria-label="Pendientes">
         {rows.map((row) => (

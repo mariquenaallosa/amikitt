@@ -78,12 +78,14 @@ interface ImageFieldProps {
 function ImageField({ id, label, kind, value, onChange, error, alt }: ImageFieldProps) {
   const [percent, setPercent] = useState<number | null>(null);
   const [message, setMessage] = useState('');
+  const [fileName, setFileName] = useState('');
   const shown = value.startsWith('data:') ? '' : value;
 
   const onFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
     const file = input.files?.[0];
     if (!file) return;
+    setFileName(file.name);
     setMessage('');
     setPercent(0);
     try {
@@ -102,16 +104,22 @@ function ImageField({ id, label, kind, value, onChange, error, alt }: ImageField
     <div className="photo-field">
       <div className="ad-field">
         <label htmlFor={id}>{label}</label>
-        <input
-          className="ad-input"
-          id={id}
-          type="file"
-          accept="image/jpeg,image/webp"
-          onChange={onFile}
-          disabled={percent !== null}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={`${id}-note`}
-        />
+        <div className="ad-file">
+          <input
+            className="ad-file-input"
+            id={id}
+            type="file"
+            accept="image/jpeg,image/webp"
+            onChange={onFile}
+            disabled={percent !== null}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={`${id}-note`}
+          />
+          <label className="ad-btn ad-file-btn" htmlFor={id}>
+            {percent !== null ? 'Subiendo…' : 'Elegir foto'}
+          </label>
+          <span className="ad-file-name">{fileName || (shown ? 'Foto actual cargada' : 'Sin archivo elegido')}</span>
+        </div>
         <p id={`${id}-note`} className="ad-hint">
           Opcional. JPG o WebP; la reducimos y la pasamos a WebP de hasta 1 MB antes de subirla.
         </p>
@@ -127,7 +135,14 @@ function ImageField({ id, label, kind, value, onChange, error, alt }: ImageField
       </div>
       {shown && !error && <img className="photo-preview" src={shown} alt={alt} />}
       {shown && (
-        <button type="button" className="ad-btn" onClick={() => onChange('')}>
+        <button
+          type="button"
+          className="ad-btn"
+          onClick={() => {
+            onChange('');
+            setFileName('');
+          }}
+        >
           Quitar foto
         </button>
       )}

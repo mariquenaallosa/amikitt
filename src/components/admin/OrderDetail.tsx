@@ -90,7 +90,7 @@ export function OrderDetail({ order, products, movements, movementsError, onChan
             </div>
             <div>
               <dt>Pedido</dt>
-              <dd>{order.kitBoxes?.length ? `${order.kitBoxes.length} ${order.kitBoxes.length === 1 ? 'caja de kits' : 'cajas de kits'}` : order.kind === 'kit' ? `Kit ${order.kitName ?? ''}` : 'Kit armado por el cliente'}</dd>
+              <dd>{order.kitBoxes?.length ? `${order.kitBoxes.length} ${order.kitBoxes.length === 1 ? 'caja de kits' : 'cajas de kits'}` : order.kind === 'kit' ? `Kit ${order.kitName ?? ''}` : 'Kit personalizado'}</dd>
             </div>
             <div>
               <dt>Entrega</dt>
@@ -178,7 +178,7 @@ export function OrderDetail({ order, products, movements, movementsError, onChan
             onInvalid={setError}
           />
         ) : (
-          <section className="sheet-section" aria-labelledby="actions-title">
+          <section className="sheet-section sheet-actions" aria-labelledby="actions-title">
             <h3 id="actions-title">Acciones</h3>
             {order.status === 'Pending' && (
               <div className="ad-actions">
@@ -228,8 +228,8 @@ export function OrderDetail({ order, products, movements, movementsError, onChan
           </section>
         )}
 
-        <section className="sheet-section" aria-labelledby="mov-title">
-          <h3 id="mov-title">Movimientos de stock de este pedido</h3>
+        <details className="sheet-section sheet-more">
+          <summary>Movimientos de stock de este pedido</summary>
           {movementsError ? (
             <p className="ad-alert" role="alert">
               {movementsError}
@@ -253,7 +253,7 @@ export function OrderDetail({ order, products, movements, movementsError, onChan
               ))}
             </ul>
           )}
-        </section>
+        </details>
       </div>
 
       <ConfirmDialog
