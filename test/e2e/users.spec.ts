@@ -22,6 +22,7 @@ async function login(page: Page, username: string, password: string) {
 
 async function loginAsSuperadmin(page: Page) {
   await login(page, 'superadmin', 'test-password');
+  await page.locator('.ad-avatar-btn').click();
   await expect(page.getByRole('button', { name: 'Salir' })).toBeVisible();
 }
 
@@ -103,6 +104,7 @@ test.describe.serial('admin users screen', () => {
 
   test('a plain admin signs in without the nav entry and is denied the screen', async ({ page }) => {
     await login(page, adminName, GOOD_PASSWORD);
+    await page.locator('.ad-avatar-btn').click();
     await expect(page.getByRole('button', { name: 'Salir' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Administración' }).getByRole('link', { name: 'Usuarios' })).toBeHidden();
 
@@ -127,6 +129,7 @@ test.describe.serial('admin users screen', () => {
     const victim = await browser.newContext();
     const victimPage = await victim.newPage();
     await login(victimPage, adminName, GOOD_PASSWORD);
+    await victimPage.locator('.ad-avatar-btn').click();
     await expect(victimPage.getByRole('button', { name: 'Salir' })).toBeVisible();
 
     const { context, page } = await newSuperadminPage(browser);
@@ -141,7 +144,7 @@ test.describe.serial('admin users screen', () => {
 
     // The victim's previously open session is rejected by the server.
     await victimPage.goto('/admin/usuarios');
-    await expect(victimPage.getByRole('heading', { name: 'Entrar al panel' })).toBeVisible();
+    await expect(victimPage.getByRole('heading', { name: 'Iniciar sesión' })).toBeVisible();
     await victim.close();
 
     const oldLogin = await browser.newContext();
@@ -153,6 +156,7 @@ test.describe.serial('admin users screen', () => {
     const newLogin = await browser.newContext();
     const newPage = await newLogin.newPage();
     await login(newPage, adminName, NEW_PASSWORD);
+    await newPage.locator('.ad-avatar-btn').click();
     await expect(newPage.getByRole('button', { name: 'Salir' })).toBeVisible();
     await newLogin.close();
     await context.close();

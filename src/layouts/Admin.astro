@@ -3,6 +3,8 @@ import '@fontsource/montserrat/600.css';
 import '@fontsource/montserrat/800.css';
 import '@fontsource/lato/400.css';
 import '@fontsource/lato/700.css';
+import '@fontsource/caveat/700.css';
+import caveatWordmarkUrl from '@fontsource/caveat/files/caveat-latin-700-normal.woff2?url';
 import '../styles/global.css';
 import '../components/admin/admin.css';
 
@@ -27,6 +29,8 @@ const links = [
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="theme-color" content="#ffffff" />
+    {/* Same preload as the public site: the login wordmark must not flash a fallback face. */}
+    <link rel="preload" href={caveatWordmarkUrl} as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title} | AmiKit Admin</title>
   </head>
@@ -74,6 +78,7 @@ const links = [
             }
           </ul>
         </nav>
+        <div id="ad-session-slot"></div>
       </div>
     </header>
     <main id="contenido" class="ad-main">

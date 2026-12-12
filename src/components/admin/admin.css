@@ -158,21 +158,7 @@ html[data-locked='true'] .ad-nav {
   gap: var(--space-3);
   margin-bottom: var(--space-4);
 }
-.ad-session-wrap {
-  padding-top: var(--space-2);
-  padding-bottom: 0;
-}
-.admin p.ad-session {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2) var(--space-3);
-  margin: 0;
-  max-width: none;
-  color: var(--text-soft);
-  font-size: var(--text-sm);
-}
+
 .ad-lead {
   color: var(--text-soft);
   margin-bottom: var(--space-4);
@@ -1039,6 +1025,248 @@ fieldset.assign-item {
   max-width: 24rem;
   margin: var(--space-7) auto;
   padding: var(--space-5) var(--gutter);
+}
+
+/* User menu: header avatar with dropdown (IPS-style) ------------------------------------------- */
+
+.ad-user-menu {
+  position: relative;
+  margin-left: var(--space-3);
+}
+.ad-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  cursor: pointer;
+}
+.ad-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--blue);
+  color: #fff;
+  font-weight: 800;
+  font-size: 1rem;
+}
+.ad-avatar-btn:hover .ad-avatar {
+  background: var(--blue-600);
+}
+.ad-user-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + var(--space-2));
+  z-index: 40;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 13rem;
+  padding: var(--space-3);
+  background: var(--n-0);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-md);
+}
+.ad-user-panel-name {
+  margin: 0;
+  max-width: none;
+  font-weight: 700;
+}
+.ad-user-panel-role {
+  margin: 0;
+  max-width: none;
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+}
+.ad-user-logout {
+  width: 100%;
+  margin-top: var(--space-2);
+}
+
+/* Login: split screen, form one side, brand panel the other (IPS-style, AmiKit branding) -------- */
+
+.ad-login {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  background: var(--n-0);
+}
+.ad-login-strip {
+  display: flex;
+  align-items: center;
+  padding: var(--space-3) var(--gutter);
+  background: var(--blue);
+}
+.ad-login-logo {
+  font-family: var(--font-script);
+  color: var(--lime);
+  line-height: 1;
+}
+.ad-login-logo--strip {
+  font-size: 2rem;
+}
+.ad-login-formwrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6) var(--gutter);
+}
+.ad-login-form {
+  width: 100%;
+  max-width: 24rem;
+  margin: 0;
+  padding: 0;
+}
+.ad-login-brand {
+  display: none;
+}
+.admin p.ad-login-welcome {
+  margin: 0;
+  max-width: none;
+  color: var(--text-soft);
+}
+.ad-login-welcome strong {
+  color: var(--blue);
+}
+.ad-input-wrap {
+  position: relative;
+}
+.ad-input--icon {
+  padding-left: 2.75rem;
+}
+.ad-input--eye {
+  padding-right: 3rem;
+}
+.ad-input-icon {
+  position: absolute;
+  left: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  color: var(--n-400);
+  pointer-events: none;
+}
+.ad-input-wrap:focus-within .ad-input-icon {
+  color: var(--blue);
+}
+.ad-eye-btn {
+  position: absolute;
+  right: var(--space-1);
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-soft);
+  cursor: pointer;
+}
+.ad-eye-btn:hover {
+  color: var(--blue);
+}
+@media (min-width: 48rem) {
+  .ad-login {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ad-login-strip {
+    display: none;
+  }
+  .ad-login-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    margin: var(--space-2) var(--space-2) var(--space-2) 0;
+    padding: var(--space-6);
+    border-radius: var(--radius-lg);
+    background: linear-gradient(145deg, var(--blue) 0%, #2a4fd0 55%, #4668d4 100%);
+    text-align: center;
+  }
+  .ad-login-logo {
+    font-size: 5rem;
+  }
+  .admin p.ad-login-brand-sub {
+    margin: 0;
+    max-width: none;
+    font-family: var(--font-heading);
+    font-weight: 700;
+    font-size: 1.25rem;
+    color: #fff;
+  }
+  .admin p.ad-login-brand-note {
+    margin: 0;
+    max-width: none;
+    color: rgb(255 255 255 / 0.75);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ad-login-form > * {
+    animation: ad-login-in 0.45s var(--ease-out) both;
+  }
+  .ad-login-form > :nth-child(2) {
+    animation-delay: 0.06s;
+  }
+  .ad-login-form > :nth-child(3) {
+    animation-delay: 0.12s;
+  }
+  .ad-login-form > :nth-child(4) {
+    animation-delay: 0.18s;
+  }
+  @keyframes ad-login-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+  }
+}
+
+/* Dashboard stats -------------------------------------------------------------------------------- */
+
+.dash-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+.dash-stat {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--n-200);
+  border-radius: var(--radius-md);
+  background: var(--n-50);
+}
+.dash-stat-label {
+  color: var(--text-soft);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+.dash-stat-value {
+  font-family: var(--font-heading);
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--ink-deep);
 }
 
 .admin .num,
