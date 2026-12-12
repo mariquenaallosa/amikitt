@@ -134,6 +134,15 @@ function Content() {
                   )}
                   {!product.active && <span className="ad-badge">Inactivo</span>}
                 </header>
+                <div className="stock-cols" aria-hidden="true">
+                  <span>Variante</span>
+                  <span className="stock-cols-stats">
+                    <span>Físico</span>
+                    <span>Reservado</span>
+                    <span>Disponible</span>
+                  </span>
+                  <span>Acciones</span>
+                </div>
                 <ul className="variant-list">
                   {product.variants.map((variant) => {
                     const available = availableStock(variant);
@@ -251,7 +260,7 @@ interface AdjustProps {
 
 function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
   const { product, variant } = target;
-  const [mode, setMode] = useState<'delta' | 'set'>('delta');
+  const [op, setOp] = useState<'in' | 'out' | 'set'>('in');
   const [amount, setAmount] = useState('');
   const [reasonIndex, setReasonIndex] = useState(0);
   const [detail, setDetail] = useState('');
@@ -260,19 +269,32 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
   const amountRef = useRef<HTMLInputElement>(null);
   const operation = useRef<{ payload: string; id: string } | null>(null);
 
+  const available = availableStock(variant);
+  const parsed = parseWhole(amount.trim());
+  const quantity = Number.isNaN(parsed) || parsed < 0 ? null : parsed;
+  const previewPhysical = quantity === null ? null : op === 'in' ? variant.stock + quantity : op === 'out' ? variant.stock - quantity : quantity;
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const trimmed = amount.trim();
-    const negative = mode === 'delta' && trimmed.startsWith('-');
-    const parsed = parseWhole(negative ? trimmed.slice(1) : trimmed);
-    if (Number.isNaN(parsed)) {
-      setError('Ingresá un número entero.');
+    if (quantity === null) {
+      setError('Ingresá un número entero mayor o igual a 0.');
+      amountRef.current?.focus();
+      return;
+    }
+    if (op === 'out' && quantity > available) {
+      setError(`No podés descontar más que lo disponible (${available}).`);
+      amountRef.current?.focus();
+      return;
+    }
+    if (op === 'set' && quantity < variant.reserved) {
+      setError(`La cantidad física no puede ser menor que lo reservado (${variant.reserved}).`);
       amountRef.current?.focus();
       return;
     }
     const reason = REASONS[reasonIndex]!;
     const note = detail.trim() ? `${reason.value}: ${detail.trim()}` : reason.value;
-    const adjustment: StockAdjustment = mode === 'set' ? { mode: 'set', value: parsed } : { mode: 'delta', amount: negative ? -parsed : parsed };
+    const adjustment: StockAdjustment =
+      op === 'set' ? { mode: 'set', value: quantity } : { mode: 'delta', amount: op === 'in' ? quantity : -quantity };
     const payload = JSON.stringify([adjustment, note]);
     if (operation.current?.payload !== payload) operation.current = { payload, id: crypto.randomUUID() };
     setBusy(true);
@@ -295,21 +317,27 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
       <fieldset className="ad-field" style={{ border: 0, padding: 0, margin: 0 }}>
         <legend className="ad-legend">Tipo de cambio</legend>
         <label className="ad-check">
-          <input type="radio" name="adjust-mode" checked={mode === 'delta'} onChange={() => setMode('delta')} />
-          Sumar o restar
+          <input type="radio" name="adjust-op" checked={op === 'in'} onChange={() => setOp('in')} />
+          Ingresar unidades
         </label>
         <label className="ad-check">
-          <input type="radio" name="adjust-mode" checked={mode === 'set'} onChange={() => setMode('set')} />
-          Fijar cantidad exacta
+          <input type="radio" name="adjust-op" checked={op === 'out'} onChange={() => setOp('out')} />
+          Descontar unidades
+        </label>
+        <label className="ad-check">
+          <input type="radio" name="adjust-op" checked={op === 'set'} onChange={() => setOp('set')} />
+          Corregir cantidad física
         </label>
       </fieldset>
       <div className="ad-field">
-        <label htmlFor="adjust-amount">{mode === 'delta' ? 'Cantidad (usá - para restar)' : 'Stock físico nuevo'}</label>
+        <label htmlFor="adjust-amount">
+          {op === 'in' ? 'Unidades a ingresar' : op === 'out' ? 'Unidades a descontar' : 'Cantidad física nueva'}
+        </label>
         <input
           id="adjust-amount"
           ref={amountRef}
           className="ad-input num"
-          inputMode={mode === 'delta' ? 'text' : 'numeric'}
+          inputMode="numeric"
           autoComplete="off"
           autoFocus
           value={amount}
@@ -317,6 +345,11 @@ function AdjustForm({ target, onCancel, onSubmit }: AdjustProps) {
           aria-describedby="adjust-error"
           onChange={(e) => setAmount(e.target.value)}
         />
+        {previewPhysical !== null && !error && (
+          <p className="ad-hint" role="status">
+            Resultado: {previewPhysical} físicas · {variant.reserved} reservadas · {previewPhysical - variant.reserved} disponibles.
+          </p>
+        )}
       </div>
       <div className="ad-field">
         <label htmlFor="adjust-reason">Motivo</label>
